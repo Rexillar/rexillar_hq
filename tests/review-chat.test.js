@@ -213,3 +213,33 @@ it('toggles message reactions once per user without leaking userIds',async()=>{
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({ success: true, reactions: [{ emoji: '👍', count: 2, reacted: true }] });
 });
+
+it('scopes mention suggestions and keeps room access read only for viewers', async () => {
+  const directory = channel => GET({ url: 'https://hq.test/?mentions=1&channel=' + channel });
+  Member.find.mockReturnValue({ select: () => ({ lean: async () => [] }) });
+  memberFor.mockResolvedValue({ role: 'CONTRIBUTOR' });
+  expect((await directory('welcome')).status).toBe(200);
+  expect((await directory('announcements')).status).toBe(403);
+  expect((await directory('maintainers')).status).toBe(403);
+  memberFor.mockResolvedValue({ role: 'VIEWER' });
+  expect((await directory('welcome')).status).toBe(403);
+  memberFor.mockResolvedValue({ role: 'MAINTAINER' });
+  expect((await directory('announcements')).status).toBe(200);
+  expect((await directory('maintainers')).status).toBe(200);
+  expect(Member.find).toHaveBeenLastCalledWith({
+    admissionStatus: 'ADMITTED', githubLogin: { $ne: '' }, role: { $in: ['ADMIN', 'MAINTAINER'] },
+  });
+  memberFor.mockRejectedValue({ status: 403 });
+  expect((await directory('welcome')).status).toBe(403);
+  expect((await post({ channel: 'welcome' })).status).toBe(403);
+});
+
+it('retries a reaction when a different participant updates it first', async () => {
+  admitted([]);
+  Message.findOne.mockResolvedValueOnce({ __v: 4, reactions: [] })
+    .mockResolvedValueOnce({ __v: 5, reactions: [{ emoji: '👍', userIds: ['u2'] }] });
+  Message.findOneAndUpdate.mockResolvedValueOnce(null).mockResolvedValueOnce({});
+  const res = await mutate(PATCH, { reaction: '👍' });
+  expect(Message.findOneAndUpdate.mock.calls.map(([filter]) => filter.__v)).toEqual([4, 5]);
+  expect(await res.json()).toEqual({ success: true, reactions: [{ emoji: '👍', count: 2, reacted: true }] });
+});

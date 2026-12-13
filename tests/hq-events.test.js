@@ -74,6 +74,13 @@ it('shows authorized discussion items when work verification is unavailable',asy
   readableRepositories.mockRejectedValueOnce(new Error('offline'));
   expect(await (await GET({url:'https://example.test/inbox'})).json()).toMatchObject({partial:true,data:[{id:'message-msg'}]});
 });
+it('links admitted members to room mentions and excludes the maintainers room', async () => {
+  inboxFixture('ADMITTED', [{ _id:'welcome', body:'Welcome to the workspace', channel:'welcome', mentionRecipients:['u1'] }]);
+  const response = await (await GET(request)).json();
+  expect(Message.find.mock.calls[0][0].channel.$in).toContain('welcome');
+  expect(Message.find.mock.calls[0][0].channel.$in).not.toContain('maintainers');
+  expect(response.data[0]).toMatchObject({ kind:'Mentions', href:'/hq/room/welcome?thread=welcome' });
+});
 it('revokes removed organization members idempotently via webhook',async()=>{
   Member.updateMany.mockResolvedValueOnce({modifiedCount:1});
   const res = await POST(new Request('https://example.test/webhook',{method:'POST',headers:{

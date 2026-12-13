@@ -58,4 +58,20 @@ it('excludes maintainers room for contributors while searching visible tasks and
   const json = await res.json();
   expect(json.data.tasks).toHaveLength(1);
   expect(json.data.documents).toHaveLength(1);
+  expect(json.data.documents[0].href).toBe('/hq/knowledge?doc=d1');
+  expect(OrganizationDocument.find.mock.calls[0][0].$and[0].$or).toContainEqual({
+    sourceRepository: { $in: ['rexillar_hq'] },
+  });
+});
+
+it('omits replies hidden by their parent and deep-links to the exact visible reply', async () => {
+  WorkspaceMember.findOne.mockReturnValue({ select: () => ({ lean: async () => null }) });
+  TeamMessage.find.mockReturnValueOnce(chain([
+    { _id: 'm1', parentId: 'hidden', channel: 'reviews', body: 'Hidden match' },
+    { _id: 'm2', parentId: 'visible', channel: 'reviews', body: 'Visible match' },
+  ])).mockReturnValueOnce({ select: () => ({ lean: async () => [{ _id: 'visible', channel: 'reviews' }] }) });
+  const res = await GET({ url: 'https://hq.test/api/rexillar/search?q=match&to=2026-12-13' });
+  expect(TeamMessage.find.mock.calls[0][0].createdAt.$lt.toISOString()).toBe('2026-12-14T00:00:00.000Z');
+  expect(TeamMessage.find.mock.calls[1][0].hiddenFor).toEqual({ $ne: 'u1' });
+  expect((await res.json()).data.messages.map(item => item.href)).toEqual(['/hq/room/reviews?thread=visible&reply=m2']);
 });

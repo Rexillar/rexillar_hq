@@ -26,6 +26,8 @@ export default function ProjectBoardPage({ params }) {
   const [role, setRole] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [blocking, setBlocking] = useState(null);
+  const [moving, setMoving] = useState(false);
 
   const canManage = role === 'ADMIN' || role === 'MAINTAINER';
 
@@ -50,24 +52,44 @@ export default function ProjectBoardPage({ params }) {
   }, [projectId]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const focusTask = () => {
+      const hash = location.hash;
+      if (!/^#task-[a-f0-9]{24}$/i.test(hash)) return;
+      const task = document.getElementById(hash.slice(1));
+      task?.focus({ preventScroll: true });
+      task?.scrollIntoView({ block: 'center', inline: 'center' });
+    };
+    focusTask();
+    window.addEventListener('hashchange', focusTask);
+    return () => window.removeEventListener('hashchange', focusTask);
+  }, [tasks]);
 
-  async function moveTask(taskId, nextStatus) {
-    const previous = tasks;
-    setTasks(curr => curr.map(t => (t._id === taskId ? { ...t, status: nextStatus } : t)));
+  async function moveTask(task, nextStatus, blockedReason = '') {
+    const taskId = task._id;
+    if (nextStatus === 'BLOCKED' && !blockedReason.trim()) {
+      setBlocking(taskId);
+      return;
+    }
+    setMoving(true);
+    setBlocking(null);
+    setTasks(curr => curr.map(t => (t._id === taskId ? { ...t, status: nextStatus, blockedReason } : t)));
     try {
       const res = await fetch(`/api/hq/tasks/${taskId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify({ status: nextStatus, blockedReason, updatedAt: task.updatedAt }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Status update failed.');
       setTasks(curr => curr.map(t => (t._id === taskId ? json.data : t)));
       toast.success(`Moved to ${COLUMNS.find(c => c.key === nextStatus)?.label || nextStatus}`);
     } catch (err) {
-      setTasks(previous);
+      setTasks(curr => curr.map(t => t._id === taskId ? task : t));
       toast.error(err.message || 'Could not update status. Rolled back.');
+    } finally {
+      setMoving(false);
     }
   }
 
@@ -78,7 +100,7 @@ export default function ProjectBoardPage({ params }) {
           <Link href={`/hq/projects/${projectId}`} className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 transition hover:text-zinc-100">
             <ArrowLeft size={14} /> {project ? project.name : 'Project overview'}
           </Link>
-          <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
+          <Button variant="secondary" size="sm" onClick={load} disabled={loading || moving}>
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
           </Button>
         </div>
@@ -115,6 +137,8 @@ export default function ProjectBoardPage({ params }) {
                       {colTasks.map(task => (
                         <m.article
                           key={task._id}
+                          id={'task-' + task._id}
+                          tabIndex={-1}
                           layout
                           initial={{ opacity: 0, y: 4 }}
                           animate={{ opacity: 1, y: 0 }}
@@ -126,18 +150,31 @@ export default function ProjectBoardPage({ params }) {
                             <span>{task.priority?.toLowerCase()}</span>
                             <span>{task.ownerGithubLogin ? `@${task.ownerGithubLogin}` : 'Unassigned'}</span>
                           </div>
+                          {task.status === 'BLOCKED' && task.blockedReason && <p className="mt-2 break-words text-zinc-300">{task.blockedReason}</p>}
                           {canManage && (
                             <select
                               aria-label={`Move ${task.title}`}
                               className="mt-2.5 h-7 w-full rounded-md border border-white/[0.1] bg-[#14161B] px-2 text-[11px] text-zinc-200"
                               value={task.status}
-                              onChange={e => moveTask(task._id, e.target.value)}
+                              disabled={moving}
+                              onChange={e => moveTask(task, e.target.value)}
                             >
                               {COLUMNS.map(opt => (
                                 <option key={opt.key} value={opt.key}>{opt.label}</option>
                               ))}
                             </select>
                           )}
+                          {blocking === task._id && <form className="mt-2 grid gap-2" onSubmit={event => {
+                            event.preventDefault();
+                            const reason = new FormData(event.currentTarget).get('reason').trim();
+                            if (reason) moveTask(task, 'BLOCKED', reason);
+                          }}>
+                            <label>Blocked reason<textarea name="reason" className="input" maxLength={500} required/></label>
+                            <div className="flex gap-2">
+                              <Button size="sm" type="submit">Block task</Button>
+                              <Button size="sm" type="button" variant="secondary" onClick={() => setBlocking(null)}>Cancel</Button>
+                            </div>
+                          </form>}
                         </m.article>
                       ))}
                       {colTasks.length === 0 && (

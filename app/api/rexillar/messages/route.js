@@ -1,5 +1,6 @@
 import { roomEvents } from '@/lib/room-events';
 import { workspacePolicy } from '@/lib/workspace-policy';
+import { workspaceRooms } from '@/lib/workspace-rooms';
 import { handles, resolveMentions } from '@/lib/mentions';
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
@@ -13,7 +14,7 @@ import ChatThrottle from '@/models/ChatThrottle';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const channels = new Set(['reviews', 'team-work', 'triage', 'release', 'maintainers', 'contributors', 'announcements', 'welcome']);
+const channels = new Set(workspaceRooms);
 const fail = (error, status = 400) => NextResponse.json({ success: false, error }, { status });
 
 async function access(session, channel) {
@@ -117,7 +118,7 @@ async function handle(request, method) {
       }
       const update = personal ? { $addToSet: { hiddenFor:user } } : {
         $set: { deletedAt:new Date(), removedBy:session.userId, body:'Message deleted', githubUrl:'' },
-        $unset: { insight:1, mentionTags:1, mentionRecipients:1, editedAt:1, reviewerId:1, reviewerLogin:1, reviewState:1, resolvedAt:1 },
+        $unset: { insight:1, mentionTags:1, mentionRecipients:1, editedAt:1, reviewerId:1, reviewerLogin:1, reviewState:1, resolvedAt:1, reactions:1 },
       };
       const previous = await TeamMessage.findOneAndUpdate(target,update);
       if (!previous) return fail('Message unavailable or already removed.',404);
@@ -198,21 +199,27 @@ async function handle(request, method) {
     }
     if (method === 'PATCH' && input.reaction !== undefined) {
       const emoji = typeof input.reaction === 'string' ? input.reaction.trim() : '';
-      if (!emoji || emoji.length > 16) return fail('Provide a valid reaction.');
-      const message = await TeamMessage.findOne({ ...target, deletedAt: null });
-      if (!message) return fail('Message unavailable.', 404);
-      const list = Array.isArray(message.reactions) ? [...message.reactions.map(r => ({ emoji: r.emoji, userIds: [...(r.userIds || [])] }))] : [];
-      const existing = list.find(r => r.emoji === emoji);
-      if (existing) {
-        const idx = existing.userIds.indexOf(user);
-        if (idx >= 0) existing.userIds.splice(idx, 1);
-        else existing.userIds.push(user);
-      } else {
-        list.push({ emoji, userIds: [user] });
+      if (!emoji || emoji.length > 16 || !/\p{Emoji_Presentation}|\uFE0F/u.test(emoji)) return fail('Provide a valid reaction.');
+      const scope = { ...target, deletedAt: null };
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const message = await TeamMessage.findOne(scope);
+        if (!message) return fail('Message unavailable.', 404);
+        const list = (message.reactions || []).map(r => ({ emoji: r.emoji, userIds: [...r.userIds] }));
+        const existing = list.find(r => r.emoji === emoji);
+        if (existing) {
+          existing.userIds = existing.userIds.includes(user) ? existing.userIds.filter(id => id !== user) : [...existing.userIds, user];
+        } else {
+          if (list.length >= 20) return fail('This message already has 20 different reactions.');
+          list.push({ emoji, userIds: [user] });
+        }
+        const next = list.filter(r => r.userIds.length > 0);
+        const updated = await TeamMessage.findOneAndUpdate(
+          { ...scope, __v: message.__v ?? null },
+          { $set: { reactions: next }, $inc: { __v: 1 } },
+        );
+        if (updated) return NextResponse.json({ success: true, reactions: presentReactions(next, user) || [] });
       }
-      const next = list.filter(r => r.userIds.length > 0);
-      await TeamMessage.findOneAndUpdate({ _id: message._id }, { $set: { reactions: next } });
-      return NextResponse.json({ success: true, reactions: presentReactions(next, user) || [] });
+      return fail('Reactions changed. Try again.', 409);
     }
     const body = typeof input.body === 'string' ? input.body.trim() : '';
     if (!body || body.length > 4000) return fail('Write between 1 and 4,000 characters.');

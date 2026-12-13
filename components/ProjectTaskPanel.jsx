@@ -391,6 +391,12 @@ export default function ProjectTaskPanel({ projectId }) {
                     ))}
                   </select>
                 </label>
+                {selectedTask.status === 'BLOCKED' && <label>
+                  Blocked reason
+                  <textarea className="input textarea" disabled={!canManage} rows={2} maxLength={500}
+                    value={selectedTask.blockedReason || ''}
+                    onChange={e => setSelectedTask(curr => ({ ...curr, blockedReason: e.target.value }))}/>
+                </label>}
                 <label>
                   Priority
                   <select
@@ -435,7 +441,7 @@ export default function ProjectTaskPanel({ projectId }) {
                   <button
                     type="button"
                     className="btn btn-primary"
-                    disabled={savingDetail}
+                    disabled={savingDetail || (selectedTask.status === 'BLOCKED' && !selectedTask.blockedReason?.trim())}
                     onClick={() =>
                       updateTask(
                         selectedTask._id,
@@ -443,6 +449,7 @@ export default function ProjectTaskPanel({ projectId }) {
                           title: selectedTask.title,
                           description: selectedTask.description || '',
                           status: selectedTask.status,
+                          ...(selectedTask.status === 'BLOCKED' ? { blockedReason: selectedTask.blockedReason } : {}),
                           priority: selectedTask.priority,
                           updatedAt: selectedTask.updatedAt,
                           ...(selectedTask.ownerGithubLogin !== tasks.find(t => t._id === selectedTask._id)?.ownerGithubLogin
