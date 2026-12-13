@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import AppShell from '@/components/AppShell';
+import MarkdownViewer from '@/components/MarkdownViewer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -59,25 +60,12 @@ function computeLineDiff(baseText, nextText) {
   return rows;
 }
 
-function renderMarkdownPreview(md) {
-  return (md || '')
-    .split('\n')
-    .map((line, idx) => {
-      if (line.startsWith('### ')) return <h3 key={idx} className="mt-4 text-sm font-semibold text-zinc-100">{line.slice(4)}</h3>;
-      if (line.startsWith('## ')) return <h2 key={idx} className="mt-5 border-b border-white/[0.06] pb-1 text-base font-semibold text-zinc-100">{line.slice(3)}</h2>;
-      if (line.startsWith('# ')) return <h1 key={idx} className="text-xl font-semibold tracking-tight text-zinc-100">{line.slice(2)}</h1>;
-      if (line.startsWith('- ')) return <li key={idx} className="ml-4 list-disc text-sm text-zinc-300">{line.slice(2)}</li>;
-      if (line.trim() === '') return <div key={idx} className="h-2" />;
-      return <p key={idx} className="text-sm leading-relaxed text-zinc-300">{line}</p>;
-    });
-}
-
 export default function DocsStationPage() {
   const [data, setData] = useState(null);
   const [repo, setRepo] = useWorkspaceRepo();
   const [filePath, setFilePath] = useState('README.md');
   const [content, setContent] = useState('');
-  const [mode, setMode] = useState('split'); // split | markdown | richtext | diff
+  const [mode, setMode] = useState('viewer'); // viewer | split | markdown | richtext | diff
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -304,6 +292,7 @@ export default function DocsStationPage() {
               </div>
               <div className="flex gap-1">
                 {[
+                  ['viewer', 'MD Viewer'],
                   ['split', 'Split'],
                   ['markdown', 'Markdown'],
                   ['richtext', 'Rich Text'],
@@ -341,6 +330,11 @@ export default function DocsStationPage() {
             )}
 
             <div className="min-h-[460px]">
+              {mode === 'viewer' && (
+                <div className="max-h-[560px] overflow-y-auto bg-[#14161B] p-5">
+                  <MarkdownViewer content={content} />
+                </div>
+              )}
               {mode === 'split' && (
                 <div className="grid grid-cols-1 divide-y divide-white/[0.06] md:grid-cols-2 md:divide-x md:divide-y-0">
                   <textarea
@@ -350,7 +344,7 @@ export default function DocsStationPage() {
                     onChange={e => setContent(e.target.value)}
                   />
                   <div className="max-h-[460px] overflow-y-auto bg-[#14161B] p-4">
-                    {renderMarkdownPreview(content)}
+                    <MarkdownViewer content={content} />
                   </div>
                 </div>
               )}

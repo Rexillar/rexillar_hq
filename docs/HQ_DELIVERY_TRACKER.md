@@ -46,3 +46,4 @@ Issue #2 adds a pull-request check that installs dependencies from the lockfile,
 4. GitHub App installation-token implementation: replace the manually supplied token flow.
 5. Release/review data: only after check and review data are actually synchronized.
 - #9. The privacy page wraps long identifiers on narrow viewports.
+- **Issue #13** — `/hq/docs` Markdown Viewer (`components/MarkdownViewer.jsx`, `app/hq/docs/page.js`): Completed (`MD Viewer` + `Split` preview with tables, fenced code blocks, task checklists, and safe link sanitization).
