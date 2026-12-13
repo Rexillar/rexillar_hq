@@ -1,6 +1,7 @@
 import { Inter, JetBrains_Mono } from 'next/font/google';
 import { Toaster } from 'sonner';
 import './globals.css';
+import './navigation.css';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -29,7 +30,6 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <head>
-        <link rel="icon" type="image/png" sizes="512x512" href="/Rexillar-R-Monogram.png?v=2" />
         <link rel="apple-touch-icon" sizes="512x512" href="/Rexillar-R-Monogram.png?v=2" />
         <link rel="manifest" href="/manifest.json" />
         <meta name="apple-mobile-web-app-capable" content="yes" />

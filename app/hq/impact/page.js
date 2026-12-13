@@ -1,5 +1,7 @@
 'use client';
 
+import useWorkspaceRepo from '@/lib/use-workspace-repo';
+
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ExternalLink, FileCode2, GitCommit, GitPullRequest, RefreshCw, ShieldAlert, TestTube2, BookOpen, Layers } from 'lucide-react';
@@ -9,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 
 export default function ImpactStationPage() {
-  const [repo, setRepo] = useState('rexillar_app');
+  const [repo, setRepo] = useWorkspaceRepo();
   const [sha, setSha] = useState('');
   const [pr, setPr] = useState('');
   const [data, setData] = useState(null);
@@ -50,7 +52,7 @@ export default function ImpactStationPage() {
         : 'success';
 
   return (
-    <AppShell>
+    <AppShell repository={repo}>
       <main className="mx-auto w-full max-w-[1440px] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#13151A] p-4">
           <div className="min-w-0">

@@ -40,7 +40,7 @@ async function mockAuthenticatedWorkspace(page, { admissionStatus = 'ADMITTED', 
   await page.route('**/api/hq/**', async route => {
     const url = route.request().url();
     if (new URL(url).pathname === '/api/hq/access') {
-      await route.fulfill({ json: { admitted: admissionStatus === 'ADMITTED' } });
+      await route.fulfill({ json: { admitted: admissionStatus === 'ADMITTED', canManage: admissionStatus === 'ADMITTED' && ['ADMIN', 'MAINTAINER'].includes(role) } });
       return;
     }
     if (admissionStatus !== 'ADMITTED') {
@@ -77,28 +77,22 @@ async function mockAuthenticatedWorkspace(page, { admissionStatus = 'ADMITTED', 
     }
 
     if (url.includes('/api/hq/git')) {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          org: 'Rexillar',
-          repos: [{ name: 'rexillar_app', fullName: 'Rexillar/rexillar_app', defaultBranch: 'main' }],
-          repo: 'rexillar_app',
-          branches: [{ name: 'main', protected: true }],
-          commits: [
-            {
-              sha: 'cb293be1234567890abcdef1234567890abcdef12',
-              shortSha: 'cb293be',
-              message: 'Distinguish project loading, error and empty states (#1)',
-              author: 'mohitrajsinh',
-              date: '2026-12-10T12:00:00Z',
-              parents: [],
-              branches: ['main'],
-            },
-          ],
-        }),
-      });
+      const repoName = new URL(url).searchParams.get('repo') || 'rexillar_app';
+      const commit = {
+        sha: 'cb293be1234567890abcdef1234567890abcdef12',
+        shortSha: 'cb293be', headline: 'Improve project loading states',
+        message: 'Improve project loading states', authorName: 'Contributor',
+        date: '2026-12-10T12:00:00Z', parents: [], branches: ['main'],
+      };
+      const data = url.includes('/commit?') ? {
+        ...commit, url: 'https://github.com/Rexillar/rexillar_app', files: [],
+        stats: { additions: 12, deletions: 4 },
+      } : {
+        repoName, repository: 'Rexillar/' + repoName, branch: 'main',
+        availableRepos: ['example', 'rexillar_app'], branches: [{ name: 'main', protected: true, sha: commit.sha }],
+        commits: [commit], tags: [],
+      };
+      await route.fulfill({ json: { success: true, data } });
       return;
     }
 
@@ -417,7 +411,10 @@ test('pending contributor can explore public Git and switch to personal work', a
   await expect(page.getByRole('link', { name: 'Inspect Git history' })).toHaveAttribute('href', '/rexillar/history/public-example');
   await page.goto('/hq/git');
   await expect(page.getByRole('heading', { name: 'Git history' })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Switch workspace' }).selectOption('/personal');
+  await page.route('**/api/tasks', route => route.fulfill({ json: { success: true, data: [] } }));
+  await page.route('**/api/personal/notes', route => route.fulfill({ json: { success: true, data: [] } }));
+  await page.getByRole('link', { name: 'My Work', exact: true }).click();
+  await page.getByRole('link', { name: 'Personal', exact: true }).click();
   await expect(page).toHaveURL(/\/personal$/);
 });
 
@@ -434,7 +431,77 @@ test('public architecture and docs open in-app after sign-in without organizatio
   await expect(page.getByRole('heading', { name: 'Architecture', exact: true })).toBeVisible();
   await page.getByRole('button', { name:'src/', exact:true }).click();
   await expect(page.getByRole('button', { name:'main.js' })).toBeVisible();
-  await page.getByRole('navigation', { name:'Public repository views' }).getByText('Documentation').click();
+  await page.getByRole('link', { name: 'Knowledge', exact: true }).click();
   await expect(page.getByText('Public guide', {exact:true})).toBeVisible();
   expect(privateRequests).toBe(0);
+});
+
+async function captureNavigation(page, name) {
+  if (!process.env.NAV_SHOTS) return;
+  await page.evaluate(async () => {
+    await Promise.all(Array.from(document.images).filter(image => image.offsetWidth).map(image => image.decode()));
+    await Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})));
+  });
+  await page.screenshot({ path: 'test-results/' + name + '.png' });
+}
+
+// These checks exercise the same shell that wraps both repository and organization views.
+test('navigation rail, shortcuts, focus, palette and repository context', async ({ page, context }) => {
+  await context.addCookies([{ name: 'ops_session', value: await createTestSessionCookie(), domain: '127.0.0.1', path: '/' }]);
+  await mockAuthenticatedWorkspace(page);
+  await page.setViewportSize({ width: 1280, height: 780 });
+  await page.goto('/hq/git?repo=example');
+  const rail = page.locator('.hq-rail');
+  await expect(page.getByRole('button', { name: 'Open Context Graph' })).toBeVisible();
+  await expect(rail).toHaveCSS('width', '224px');
+  await expect(rail.getByRole('link')).toHaveCount(9);
+  await expect(page.locator('[aria-current="location"]')).toHaveAccessibleName('Code');
+  await expect(page.getByRole('link', { name: 'Architecture', exact: true }).first()).toHaveAttribute('href', '/hq/architecture?repo=example');
+  await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /icon\.png/);
+  await expect(page.getByText('Improve project loading states').first()).toBeVisible();
+  await captureNavigation(page, 'expanded');
+  await page.keyboard.press('Control+b');
+  await expect(rail).toHaveCSS('width', '56px');
+  await expect(rail.locator('img')).toHaveAttribute('src', /Rexillar-R-Monogram/);
+  await rail.getByRole('link', { name: 'Knowledge' }).focus();
+  await expect(rail.getByText('Knowledge')).toBeVisible();
+  await captureNavigation(page, 'compact');
+  await page.reload();
+  await expect(rail).toHaveCSS('width', '56px');
+  await page.keyboard.press('Control+k');
+  const search = page.getByPlaceholder('Search pages and actions…');
+  await search.fill('diagnostics');
+  await expect(page.getByRole('option', { name: 'Diagnostics' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+b');
+  await expect(rail).toHaveCSS('width', '224px');
+  const report = await new AxeBuilder({ page }).include('.hq-rail').include('.hq-bar').include('.hq-module-tabs')
+    .withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(report.violations.map(v => v.id)).toEqual([]);
+});
+
+test('mobile drawer returns focus, filters actions and closes on navigation', async ({ page, context }) => {
+  await context.addCookies([{ name: 'ops_session', value: await createTestSessionCookie(), domain: '127.0.0.1', path: '/' }]);
+  await mockAuthenticatedWorkspace(page, { role: 'CONTRIBUTOR' });
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto('/hq/git');
+  const menu = page.getByRole('button', { name: 'Open navigation' });
+  await menu.click();
+  const drawer = page.getByRole('dialog', { name: 'Workspace navigation' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole('navigation').getByRole('link')).toHaveCount(8);
+  await captureNavigation(page, 'drawer');
+  const result = await new AxeBuilder({ page }).include('.hq-drawer').withTags(['wcag2a','wcag2aa']).analyze();
+  expect(result.violations.map(v => v.id)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await page.keyboard.press('Control+k');
+  await page.getByPlaceholder('Search pages and actions…').fill('diagnostics');
+  await expect(page.getByText('No matching pages or actions.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await menu.click();
+  await drawer.getByRole('link', { name: 'Knowledge' }).click();
+  await expect(page).toHaveURL(/\/hq\/knowledge/);
+  await expect(drawer).toHaveCount(0);
+  await expect(page.locator('.hq-content')).toHaveCount(1);
 });

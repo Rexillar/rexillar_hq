@@ -1,5 +1,7 @@
 'use client';
 
+import useWorkspaceRepo from '@/lib/use-workspace-repo';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -72,7 +74,7 @@ function renderMarkdownPreview(md) {
 
 export default function DocsStationPage() {
   const [data, setData] = useState(null);
-  const [repo, setRepo] = useState('rexillar_app');
+  const [repo, setRepo] = useWorkspaceRepo();
   const [filePath, setFilePath] = useState('README.md');
   const [content, setContent] = useState('');
   const [mode, setMode] = useState('split'); // split | markdown | richtext | diff
@@ -199,7 +201,7 @@ export default function DocsStationPage() {
   }
 
   return (
-    <AppShell>
+    <AppShell repository={repo}>
       <main className="space-y-5">
         <header className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-4 sm:flex-row sm:items-end">
           <div>

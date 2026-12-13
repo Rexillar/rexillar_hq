@@ -2,7 +2,6 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { m } from 'motion/react';
 import { ExternalLink, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import WorkspaceReadBoundary from '@/components/WorkspaceReadBoundary';
@@ -146,30 +145,6 @@ function OpenThreadView() {
           </div>
         </header>
 
-        <div className="flex flex-wrap gap-1.5">
-          {Object.entries(views).map(([id, label]) => {
-            const active = view === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setView(id)}
-                className={`relative rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                  active ? 'border-transparent text-[#0C0D10]' : 'border-white/[0.08] bg-[#14161B] text-zinc-400 hover:text-zinc-100'
-                }`}
-              >
-                {active && (
-                  <m.span
-                    layoutId="rexillar-view-pill"
-                    transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                    className="absolute inset-0 rounded-lg bg-[#C8F65D]"
-                  />
-                )}
-                <span className="relative z-10">{label}</span>
-              </button>
-            );
-          })}
-        </div>
 
         {error && (
           <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-300">

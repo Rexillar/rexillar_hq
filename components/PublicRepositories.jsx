@@ -29,7 +29,6 @@ export default function PublicRepositories() {
   }, [attempt]);
   return <AppShell publicView><main className="space-y-6">
     <header><h1 className="text-2xl font-semibold">Explore Rexillar</h1><p className="text-zinc-400">Browse public repositories and find work to contribute to.</p></header>
-    <nav aria-label="Workspace"  className="flex flex-wrap gap-4 text-lime-300"><Link href="/personal">My Workspace</Link><Link href="/hq">Organization workspace</Link></nav>
     {error ? <div role="alert">{error} <button className="underline" onClick={() => setAttempt(n => n + 1)}>Retry</button></div> : !repos ? <p role="status">Loading repositories…</p> : !repos.length ? <p>No public repositories yet.</p> :
     repos.map(repo => {
       const base = 'https://github.com/Rexillar/' + encodeURIComponent(repo.name);

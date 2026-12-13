@@ -16,8 +16,8 @@ export default async function PublicHistory({ params }) {
       if (response.status === 409) commits = [];
     } catch { /* Offer navigation and a retry through the current URL. */ }
   }
-  return <AppShell><main className="space-y-5">
-    <Link className="text-sm text-lime-300" href="/rexillar">Explore repositories</Link>
+  return <AppShell publicView repository={repo}><main className="space-y-5">
+    <Link className="text-sm text-lime-300" href={'/rexillar?repo=' + encodeURIComponent(repo)}>Explore repositories</Link>
     <h1 className="text-2xl font-semibold">{repo} · Git history</h1>
     {!commits ? <p role="alert">Public history is unavailable. Check the repository name or try again later.</p> :
       commits.length === 0 ? <p>No commits yet.</p> :

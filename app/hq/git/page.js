@@ -1,5 +1,7 @@
 'use client';
 
+import useWorkspaceRepo from '@/lib/use-workspace-repo';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { m } from 'motion/react';
 import { ExternalLink, FileCode2, FolderTree, GitBranch, GitCommitHorizontal, RefreshCw, Shield, Tag } from 'lucide-react';
@@ -70,7 +72,7 @@ function computeDag(commits) {
 
 export default function GitStationPage() {
   const [data, setData] = useState(null);
-  const [repo, setRepo] = useState('rexillar_app');
+  const [repo, setRepo] = useWorkspaceRepo();
   const [branch, setBranch] = useState('');
   const [tab, setTab] = useState('dag'); // dag | files | branches
   const [selectedSha, setSelectedSha] = useState('');
@@ -151,7 +153,7 @@ export default function GitStationPage() {
 
   if (restricted) return <PublicRepositories restricted />;
   return (
-    <AppShell>
+    <AppShell repository={repo}>
       <main className="space-y-5">
         <header className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-4 sm:flex-row sm:items-end">
           <div>

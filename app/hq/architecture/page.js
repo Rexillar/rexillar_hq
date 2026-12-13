@@ -1,5 +1,7 @@
 'use client';
 
+import useWorkspaceRepo from '@/lib/use-workspace-repo';
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
@@ -169,7 +171,7 @@ async function layoutEraserGraph(rawNodes, rawEdges, groups, highlightedNodeId) 
 export default function ArchitectureExplorerPage() {
   const flowWrapperRef = useRef(null);
   const [graphData, setGraphData] = useState(null);
-  const [repo, setRepo] = useState('rexillar_app');
+  const [repo, setRepo] = useWorkspaceRepo();
   const [mode, setMode] = useState('tech-stack');
   const [groupFilter, setGroupFilter] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -283,7 +285,7 @@ export default function ArchitectureExplorerPage() {
   }
 
   return (
-    <AppShell>
+    <AppShell repository={repo}>
       <main className="flex h-[calc(100dvh-148px)] flex-col gap-2.5 overflow-hidden md:h-[calc(100dvh-108px)]">
         {/* Compact single-bar header */}
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2.5">
