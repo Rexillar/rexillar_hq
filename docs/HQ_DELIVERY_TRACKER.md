@@ -1,6 +1,8 @@
 # Rexillar HQ delivery tracker
 
-Last updated: 2026-12-10
+[Current PRD issue list and release order](DAILY_WORKSPACE_BACKLOG.md) · 13 December 2026
+
+## Earlier delivery notes · 10 December 2026
 
 The target architecture is deliberately being delivered as connected vertical slices. A route or model is not counted complete unless it has a working authorization boundary and a usable workflow.
 

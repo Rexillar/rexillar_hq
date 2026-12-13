@@ -130,12 +130,12 @@ async function mockAuthenticatedWorkspace(page, { admissionStatus = 'ADMITTED', 
         contentType: 'application/json',
         body: JSON.stringify({
           success: true,
-          org: 'Rexillar',
-          repo: 'rexillar_app',
-          repos: [{ name: 'rexillar_app' }],
-          files: [{ path: 'README.md', title: 'README.md', sha: 'abc123' }],
-          drafts: [],
-          canPublish: role === 'ADMIN' || role === 'MAINTAINER',
+          data: {
+            repository:'Rexillar/rexillar_hq', repoName:'rexillar_hq', availableRepos:['rexillar_hq'],
+            files:['README.md'], filePath:'README.md', liveSha:'123abc',
+            liveContent:'# Workspace guide\n\n[Unsafe](javascript:invalid) [Documentation](https://docs.github.com)',
+            drafts:[], audits:[], role, writeCapable:role === 'ADMIN' || role === 'MAINTAINER',
+          },
         }),
       });
       return;
@@ -566,4 +566,19 @@ test('HQ keeps the navigation rail and one content region across route changes',
   await expect(page).toHaveURL(/hq\/architecture\?repo=example/);
   expect(await rail.evaluate(el=>el.isConnected)).toBe(true);
   await expect(page.locator('.hq-content')).toHaveCount(1);
+});
+
+test('docs opens in MD Viewer and switches modes without rendering unsafe links', async ({ page, context, baseURL }) => {
+  await context.addCookies([{name:'ops_session', value:await createTestSessionCookie(), url:baseURL}]);
+  await mockAuthenticatedWorkspace(page);
+  await page.goto('/hq/docs');
+  const article = page.locator('article').filter({hasText:'Workspace guide'});
+  await expect(article).toBeVisible();
+  await expect(article.getByRole('link',{name:'Documentation'})).toHaveAttribute('href','https://docs.github.com');
+  await expect(article.getByRole('link',{name:'Unsafe'})).toHaveCount(0);
+  for (const mode of ['Split','Markdown','Rich Text','Git Diff','MD Viewer']) {
+    await page.getByRole('button',{name:mode,exact:true}).click();
+    if (mode === 'Split' || mode === 'MD Viewer') await expect(article).toBeVisible();
+    else await expect(article).toHaveCount(0);
+  }
 });
