@@ -56,10 +56,12 @@ it('checks parent in the same channel and only allows root messages', async () =
   expect((await post({ parentId })).status).toBe(404);
   expect(Message.exists).toHaveBeenCalledWith({ channel: 'reviews', hiddenFor:{$ne:'u1'}, _id: parentId, parentId: null });
 });
-it('rejects a duplicate before contacting GitHub', async () => {
-  Throttle.findOneAndUpdate.mockResolvedValueOnce({}).mockRejectedValueOnce({ code: 11000 });
+it('shares the ten-slot send limit with clients that omit a send ID', async () => {
+  Throttle.findOneAndUpdate.mockRejectedValue({ code: 11000 });
   expect((await post({ githubUrl: 'app@deadbee' })).status).toBe(429);
   expect(github).not.toHaveBeenCalled();
+  expect(Throttle.findOneAndUpdate.mock.calls.map(([filter]) => filter._id))
+    .toEqual(Array.from({ length: 10 }, (_, n) => 'send:u1:' + n));
 });
 it('refreshes the root feed without GitHub calls or replies', async () => {
   Message.find.mockReturnValue({ select: () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }) });

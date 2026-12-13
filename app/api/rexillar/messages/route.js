@@ -2,7 +2,6 @@ import { roomEvents } from '@/lib/room-events';
 import { workspacePolicy } from '@/lib/workspace-policy';
 import { workspaceRooms } from '@/lib/workspace-rooms';
 import { handles, resolveMentions } from '@/lib/mentions';
-import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { requireSession } from '@/lib/require-session';
@@ -258,14 +257,13 @@ async function handle(request, method) {
     if (sendKey) {
       const replay = await receipt();
       if (replay) return replay;
-      // Ten independently reserved slots give each sender a rolling ten-second window.
-      let accepted = false;
-      for (let n=0; n<10 && !accepted; n++) accepted = await reserve('send:' + key + ':' + n, 10000);
-      if (!accepted) return fail('Too many messages. Retry in a few seconds.',429);
-    } else {
-      if (!await reserve(key, 4000)) return fail('Wait four seconds between messages.', 429);
-      const hash = createHash('sha256').update(JSON.stringify([key, channel, parentId, body.toLowerCase(), githubUrl])).digest('hex');
-      if (!await reserve(hash, 60000)) return fail('That message was already sent recently.', 429);
+    }
+    // Share the same atomic rate limit across rooms, devices, and clients without a send ID.
+    let accepted = false;
+    for (let n=0; n<10 && !accepted; n++) accepted = await reserve('send:' + key + ':' + n, 10000);
+    if (!accepted) {
+      const replay = sendKey && await receipt();
+      return replay || fail('Too many messages. Retry in a few seconds.',429);
     }
     let insight;
     if (link) {
