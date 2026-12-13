@@ -23,11 +23,22 @@ export async function PATCH(request, { params }) {
     const update = {};
     if (typeof body.title === 'string' && body.title.trim() && body.title.trim().length <= 240) update.title = body.title.trim();
     if (typeof body.description === 'string' && body.description.length <= 8000) update.description = body.description.trim();
-    if (statuses.has(body.status)) update.status = body.status;
+    if (statuses.has(body.status)) {
+      update.status = body.status;
+      if (body.status === 'BLOCKED') {
+        const reason = typeof body.blockedReason === 'string' ? body.blockedReason.trim() : '';
+        if (!reason || reason.length > 500) return invalid('Provide a blocked reason (1–500 characters).');
+        update.blockedReason = reason;
+      } else {
+        update.blockedReason = '';
+      }
+    }
     if (priorities.has(body.priority)) update.priority = body.priority;
     const filter = { _id: params.id, organization: REXILLAR_ORG };
     if (!['ADMIN','MAINTAINER'].includes(member.role)) {
-      if (!['CONTRIBUTOR','MENTOR'].includes(member.role) || Object.keys(body).length !== 1 || !statuses.has(body.status)) {
+      const keys = Object.keys(body);
+      const onlyStatusFields = keys.length > 0 && keys.every(k => k === 'status' || k === 'blockedReason');
+      if (!['CONTRIBUTOR','MENTOR'].includes(member.role) || !onlyStatusFields || !statuses.has(body.status)) {
         return NextResponse.json({ success: false, error: 'Only the status of assigned work can be edited.' }, { status: 403 });
       }
       filter.ownerUserId = session.userId;

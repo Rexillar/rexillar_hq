@@ -205,3 +205,11 @@ it('enforces room-specific posting rules for announcements and welcome',async()=
   memberFor.mockResolvedValue({admissionStatus:'ADMITTED',role:'VIEWER'});
   expect((await post({channel:'welcome'})).status).toBe(403);
 });
+it('toggles message reactions once per user without leaking userIds',async()=>{
+  admitted([]);
+  Message.findOne.mockResolvedValueOnce({ _id: 'a'.repeat(24), reactions: [{ emoji: '👍', userIds: ['u2'] }] });
+  Message.findOneAndUpdate.mockResolvedValueOnce({});
+  const res = await mutate(PATCH, { reaction: '👍' });
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ success: true, reactions: [{ emoji: '👍', count: 2, reacted: true }] });
+});

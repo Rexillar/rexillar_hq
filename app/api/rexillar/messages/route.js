@@ -62,6 +62,14 @@ async function preview(link, requireChange) {
   return {public:true};
 }
 
+function presentReactions(reactions, user) {
+  if (!Array.isArray(reactions) || !reactions.length) return undefined;
+  const list = reactions
+    .filter(item => item?.emoji && Array.isArray(item.userIds) && item.userIds.length > 0)
+    .map(item => ({ emoji: item.emoji, count: item.userIds.length, reacted: item.userIds.includes(user) }));
+  return list.length ? list : undefined;
+}
+
 function present(row, user, permission) {
   const mine = String(row.authorUserId) === user;
   if (row.reviewState) {
@@ -71,6 +79,9 @@ function present(row, user, permission) {
   row.canEdit = !row.deletedAt && permission.writable && mine;
   row.canRemove = !row.deletedAt && Boolean(row.canEdit || permission.moderate);
   row.mentioned = Boolean(row.mentionRecipients?.includes(user));
+  const reactions = presentReactions(row.reactions, user);
+  if (reactions) row.reactions = reactions;
+  else delete row.reactions;
   for (const key of ['mentionRecipients','authorUserId','hiddenFor','removedBy']) delete row[key];
   return row;
 }
@@ -184,6 +195,24 @@ async function handle(request, method) {
       }, { $set: { reviewState:input.reviewState, resolvedAt:resolve ? new Date() : null } });
       if (!updated) return fail('Review unavailable or already updated.',409);
       return NextResponse.json({success:true});
+    }
+    if (method === 'PATCH' && input.reaction !== undefined) {
+      const emoji = typeof input.reaction === 'string' ? input.reaction.trim() : '';
+      if (!emoji || emoji.length > 16) return fail('Provide a valid reaction.');
+      const message = await TeamMessage.findOne({ ...target, deletedAt: null });
+      if (!message) return fail('Message unavailable.', 404);
+      const list = Array.isArray(message.reactions) ? [...message.reactions.map(r => ({ emoji: r.emoji, userIds: [...(r.userIds || [])] }))] : [];
+      const existing = list.find(r => r.emoji === emoji);
+      if (existing) {
+        const idx = existing.userIds.indexOf(user);
+        if (idx >= 0) existing.userIds.splice(idx, 1);
+        else existing.userIds.push(user);
+      } else {
+        list.push({ emoji, userIds: [user] });
+      }
+      const next = list.filter(r => r.userIds.length > 0);
+      await TeamMessage.findOneAndUpdate({ _id: message._id }, { $set: { reactions: next } });
+      return NextResponse.json({ success: true, reactions: presentReactions(next, user) || [] });
     }
     const body = typeof input.body === 'string' ? input.body.trim() : '';
     if (!body || body.length > 4000) return fail('Write between 1 and 4,000 characters.');
