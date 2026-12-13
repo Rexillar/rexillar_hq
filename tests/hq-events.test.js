@@ -12,7 +12,7 @@ vi.mock('@/lib/mongodb',()=>({default:vi.fn()}));
 vi.mock('@/lib/require-session',()=>({requireSession:async()=>({session:{userId:'u1'}})}));
 vi.mock('@/lib/rexillar',()=>({REXILLAR_ORG:'Rexillar',syncRexillarRepositories:vi.fn(),webhookValid:vi.fn()}));
 vi.mock('@/models/WebhookDelivery',()=>({default:{exists:vi.fn(),create:vi.fn()}}));
-vi.mock('@/models/WorkspaceMember',()=>({default:{findOne:vi.fn()}}));
+vi.mock('@/models/WorkspaceMember',()=>({default:{findOne:vi.fn(),updateMany:vi.fn()}}));
 vi.mock('@/models/TeamMessage',()=>({default:{find:vi.fn(),distinct:vi.fn()}}));
 vi.mock('@/models/InboxState',()=>({default:{find:vi.fn(),updateOne:vi.fn()}}));
 vi.mock('@/lib/repository-reads',()=>({readableRepositories:vi.fn(),projectRepositoryFilter:vi.fn()}));
@@ -73,4 +73,13 @@ it('shows authorized discussion items when work verification is unavailable',asy
   inboxFixture('ADMITTED',[review]);
   readableRepositories.mockRejectedValueOnce(new Error('offline'));
   expect(await (await GET({url:'https://example.test/inbox'})).json()).toMatchObject({partial:true,data:[{id:'message-msg'}]});
+});
+it('revokes removed organization members idempotently via webhook',async()=>{
+  Member.updateMany.mockResolvedValueOnce({modifiedCount:1});
+  const res = await POST(new Request('https://example.test/webhook',{method:'POST',headers:{
+    'x-github-delivery':'del-rev','x-github-event':'organization','x-hub-signature-256':'signed'},
+    body:JSON.stringify({action:'member_removed',organization:{login:'Rexillar'},membership:{user:{login:'Alice'}}})}));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({success:true,revoked:true});
+  expect(Member.updateMany).toHaveBeenCalledWith({githubLogin:'alice'},{$set:{admissionStatus:'REVOKED'}});
 });

@@ -192,3 +192,16 @@ it('lets a client retry an interrupted write with the same send key',async()=>{
   expect((await post({clientId})).status).toBe(200);
   expect(Message.create.mock.calls.map(([row])=>row.sendKey)).toEqual(['u1:'+clientId,'u1:'+clientId]);
 });
+it('enforces room-specific posting rules for announcements and welcome',async()=>{
+  Message.find.mockReturnValue({select:()=>({sort:()=>({limit:()=>({lean:async()=>[]})})})});
+  memberFor.mockResolvedValue({admissionStatus:'ADMITTED',role:'CONTRIBUTOR'});
+  expect((await GET({url:'https://hq.test/?channel=announcements'})).status).toBe(200);
+  expect((await post({channel:'announcements'})).status).toBe(403);
+  expect((await post({channel:'welcome'})).status).toBe(200);
+
+  memberFor.mockResolvedValue({admissionStatus:'ADMITTED',role:'MAINTAINER'});
+  expect((await post({channel:'announcements'})).status).toBe(200);
+
+  memberFor.mockResolvedValue({admissionStatus:'ADMITTED',role:'VIEWER'});
+  expect((await post({channel:'welcome'})).status).toBe(403);
+});

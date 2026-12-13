@@ -2,8 +2,12 @@ import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { webhookValid, syncRexillarRepositories, REXILLAR_ORG } from '@/lib/rexillar';
 import WebhookDelivery from '@/models/WebhookDelivery';
+import WorkspaceMember from '@/models/WorkspaceMember';
 
-const handled = new Set(['pull_request', 'issues', 'pull_request_review', 'repository']);
+const repoEvents = new Set(['pull_request', 'issues', 'pull_request_review', 'repository']);
+const membershipEvents = new Set(['organization', 'membership']);
+const handled = new Set([...repoEvents, ...membershipEvents]);
+
 export async function POST(request) {
   const raw = await request.text();
   const deliveryId = request.headers.get('x-github-delivery');
@@ -14,6 +18,28 @@ export async function POST(request) {
   if (!handled.has(event)) return NextResponse.json({ success: true, ignored: true });
   let payload;
   try { payload = JSON.parse(raw); } catch { return fail('Invalid event', 400); }
+
+  if (membershipEvents.has(event)) {
+    const orgLogin = payload?.organization?.login?.toLowerCase();
+    if (orgLogin !== REXILLAR_ORG.toLowerCase()) return fail('Unsupported organization', 400);
+    await dbConnect();
+    if (await WebhookDelivery.exists({ deliveryId })) return NextResponse.json({ success: true, duplicate: true });
+    const removed =
+      (event === 'organization' && payload?.action === 'member_removed') ||
+      (event === 'membership' && payload?.action === 'removed');
+    const login = String(payload?.membership?.user?.login || '').trim().toLowerCase();
+    if (removed && login) {
+      await WorkspaceMember.updateMany({ githubLogin: login }, { $set: { admissionStatus: 'REVOKED' } });
+    }
+    try {
+      await WebhookDelivery.create({ deliveryId, event });
+    } catch (error) {
+      if (error.code === 11000) return NextResponse.json({ success: true, duplicate: true });
+      throw error;
+    }
+    return NextResponse.json({ success: true, revoked: Boolean(removed && login) });
+  }
+
   const repo = payload?.repository;
   if (repo?.owner?.login?.toLowerCase() !== REXILLAR_ORG.toLowerCase() || !/^[\w-][\w.-]*$/.test(repo.name || '')) {
     return fail('Unsupported repository', 400);

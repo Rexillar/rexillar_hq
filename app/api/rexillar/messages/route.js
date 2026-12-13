@@ -13,7 +13,7 @@ import ChatThrottle from '@/models/ChatThrottle';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const channels = new Set(['reviews', 'team-work', 'triage', 'release', 'maintainers', 'contributors']);
+const channels = new Set(['reviews', 'team-work', 'triage', 'release', 'maintainers', 'contributors', 'announcements', 'welcome']);
 const fail = (error, status = 400) => NextResponse.json({ success: false, error }, { status });
 
 async function access(session, channel) {
@@ -25,8 +25,10 @@ async function access(session, channel) {
     return { writable:policy.reviewWrite, admitted:policy.admitted, moderate:policy.canManage };
   }
   const member = await memberFor(session);
-  if (channel === 'maintainers' && !['ADMIN', 'MAINTAINER'].includes(member.role)) return fail('Maintainer access required.', 403);
-  return { writable: ['ADMIN', 'MAINTAINER'].includes(member.role), admitted: true, moderate: ['ADMIN','MAINTAINER'].includes(member.role) };
+  const isManager = ['ADMIN', 'MAINTAINER'].includes(member.role);
+  if (channel === 'maintainers' && !isManager) return fail('Maintainer access required.', 403);
+  const writable = channel === 'announcements' ? isManager : member.role !== 'VIEWER';
+  return { writable, admitted: true, moderate: isManager };
 }
 
 async function reserve(key, duration) {
