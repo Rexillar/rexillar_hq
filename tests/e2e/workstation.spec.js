@@ -434,12 +434,13 @@ test('public architecture and docs open in-app after sign-in without organizatio
   await page.route('**/api/rexillar/public/orgs/Rexillar/repos?**', route => route.fulfill({ json: [{ name: 'sample', private: false, owner: {login:'Rexillar'} }] }));
   await page.route('**/api/rexillar/public/repos/Rexillar/sample/contents', route => route.fulfill({ json: [{ type:'dir', name:'src', path:'src' }] }));
   await page.route('**/api/rexillar/public/repos/Rexillar/sample/contents/src', route => route.fulfill({ json: [{ type:'file', name:'main.js', path:'src/main.js' }] }));
+  await page.route('**/api/rexillar/public/repos/Rexillar/sample/git/trees/HEAD', route => route.fulfill({ json:{tree:[{type:'blob',path:'README.md'}]} }));
   await page.route('**/api/rexillar/public/repos/Rexillar/sample/readme', route => route.fulfill({ json: { path:'README.md', size:12, encoding:'base64', content:Buffer.from('Public guide').toString('base64') } }));
   await page.goto('/hq/architecture');
   await expect(page.getByRole('heading', { name: 'Architecture', exact: true })).toBeVisible();
   await page.getByRole('button', { name:'src/', exact:true }).click();
   await expect(page.getByRole('button', { name:'main.js' })).toBeVisible();
-  await page.getByRole('link', { name: 'Knowledge', exact: true }).click();
+  await page.getByRole('link', { name: 'Documentation', exact: true }).click();
   await expect(page.getByText('Public guide', {exact:true})).toBeVisible();
   expect(privateRequests).toBe(0);
 });
@@ -471,8 +472,8 @@ test('navigation rail, shortcuts, focus, palette and repository context', async 
   await page.keyboard.press('Control+b');
   await expect(rail).toHaveCSS('width', '56px');
   await expect(rail.locator('img')).toHaveAttribute('src', /Rexillar-R-Monogram/);
-  await rail.getByRole('link', { name: 'Knowledge' }).focus();
-  await expect(rail.getByText('Knowledge')).toBeVisible();
+  await rail.getByRole('link', { name: 'Documentation' }).focus();
+  await expect(rail.getByText('Documentation')).toBeVisible();
   await captureNavigation(page, 'compact');
   await page.reload();
   await expect(rail).toHaveCSS('width', '56px');
@@ -508,8 +509,8 @@ test('mobile drawer returns focus, filters actions and closes on navigation', as
   await expect(page.getByText('No matching pages or actions.')).toBeVisible();
   await page.keyboard.press('Escape');
   await menu.click();
-  await drawer.getByRole('link', { name: 'Knowledge' }).click();
-  await expect(page).toHaveURL(/\/hq\/knowledge/);
+  await drawer.getByRole('link', { name: 'Documentation' }).click();
+  await expect(page).toHaveURL(/\/hq\/docs/);
   await expect(drawer).toHaveCount(0);
   await expect(page.locator('.hq-content')).toHaveCount(1);
 });
@@ -581,4 +582,85 @@ test('docs opens in MD Viewer and switches modes without rendering unsafe links'
     if (mode === 'Split' || mode === 'MD Viewer') await expect(article).toBeVisible();
     else await expect(article).toHaveCount(0);
   }
+});
+
+test('public documentation supports deep links, folders, search and the mobile file drawer', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: 'ops_session', value: await createTestSessionCookie(), url: baseURL }]);
+  await page.route('**/api/hq/access', route => route.fulfill({json:{admitted:true,canManage:true}}));
+  const paths = {
+    'README.md': '# Workspace handbook\n\n[Start here](docs/how%20to/Guide.md)',
+    'docs/how to/Guide.md': '# First steps\n\n[Back](../../README.md)',
+    'docs/Runbook.md': '# Rollback\n\nCheck the recovery token.',
+    'CONTRIBUTING.md': '# Contributing',
+    'src/ignored.js': 'Ignored',
+  };
+  let privateCalls = 0;
+  page.on('request', req => { if (req.url().includes('/api/hq/docs')) privateCalls++; });
+  await page.route('**/api/rexillar/public/orgs/Rexillar/repos?**', route => route.fulfill({json:[{name:'sample',private:false,owner:{login:'Rexillar'}}]}));
+  await page.route('**/api/rexillar/public/repos/Rexillar/sample/**', route => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname.split('/sample/')[1]);
+    if (path === 'git/trees/HEAD') return route.fulfill({ json:{tree:Object.keys(paths).map(path => ({path,type:'blob'}))} });
+    const file = path === 'readme' ? 'README.md' : path.slice('contents/'.length);
+    if (!paths[file]) return route.fulfill({status:404});
+    return route.fulfill({json:{path:file,size:paths[file].length,encoding:'base64',content:Buffer.from(paths[file]).toString('base64')}});
+  });
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto('/explore/docs?repo=sample');
+  await expect(page.getByRole('heading',{name:'Workspace handbook'})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Team docs',exact:true})).toHaveAttribute('href','/hq/knowledge?repo=sample');
+  await expect(page.getByText('ignored.js')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'CONTRIBUTING.md'})).toBeVisible();
+  await page.getByRole('link',{name:'Start here'}).click();
+  await expect(page.getByRole('heading',{name:'First steps'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Guide.md'})).toHaveAttribute('aria-current','page');
+  await expect(page.getByRole('link',{name:'Open in HQ'})).toHaveAttribute('href','/hq/docs?repo=sample&path=docs%2Fhow%20to%2FGuide.md');
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'First steps'})).toBeVisible();
+  await page.getByRole('button',{name:'Hide files'}).click();
+  await expect(page.getByRole('complementary',{name:'Document files'})).toHaveCount(0);
+  await page.setViewportSize({width:360,height:800});
+  await page.getByRole('button',{name:'Browse files'}).click();
+  const dialog = page.getByRole('dialog',{name:'Document files'});
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('searchbox').fill('recovery token');
+  await dialog.getByRole('button',{name:'Search file contents'}).click();
+  await dialog.getByRole('button',{name:'docs/Runbook.md'}).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole('heading',{name:'Rollback'})).toBeVisible();
+  await expect(page).toHaveURL(/path=docs%2FRunbook.md/);
+  await expect(page.getByRole('button',{name:'Save draft'})).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.goBack();
+  await expect(page.getByRole('heading',{name:'First steps'})).toBeVisible();
+  await page.goto('/explore/docs?repo=missing&path=README.md');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Repository unavailable');
+  await expect(page.locator('article')).toHaveCount(0);
+  expect(privateCalls).toBe(0);
+});
+
+test('organization readers see documentation tabs and no publishing controls', async ({page,context,baseURL}) => {
+  await context.addCookies([{name:'ops_session',value:await createTestSessionCookie(),url:baseURL}]);
+  await mockAuthenticatedWorkspace(page,{role:'VIEWER'});
+  await page.goto('/hq/docs?repo=rexillar_hq');
+  await expect(page.locator('article')).toContainText('Workspace guide');
+  await expect(page.getByRole('link',{name:'Team docs',exact:true})).toHaveAttribute('href','/hq/knowledge?repo=rexillar_hq');
+  await expect(page.getByRole('link',{name:'Decisions',exact:true})).toHaveAttribute('href','/hq/decisions?repo=rexillar_hq');
+  await expect(page.getByRole('button',{name:'Save draft'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Publish PR'})).toHaveCount(0);
+});
+
+test('team docs open by ID and render Markdown for read-only members', async ({page, context, baseURL}) => {
+  await context.addCookies([{name:'ops_session',value:await createTestSessionCookie(),url:baseURL}]);
+  await mockAuthenticatedWorkspace(page, {role:'VIEWER'});
+  await page.route('**/api/hq/documents', route => route.fulfill({json:{
+    success:true, member:{role:'VIEWER'}, data:[{_id:'abc', title:'Release guide', category:'RUNBOOK',content:'# Deployment checklist'}],
+  }}));
+  await page.goto('/hq/knowledge?repo=sample&doc=abc');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading',{name:'Deployment checklist'})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'Edit'})).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Close document'}).click();
+  await expect(page).toHaveURL(/knowledge\?repo=sample$/);
+  await page.getByRole('button',{name:/Release guide/}).click();
+  await expect(page).toHaveURL(/doc=abc/);
 });

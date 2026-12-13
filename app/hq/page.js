@@ -176,7 +176,7 @@ export default function HqPage() {
           {[
             { href: '/hq/projects', label: 'Projects & Boards', icon: FolderKanban, desc: 'Execution & tasks' },
             { href: '/hq/planner', label: 'Org Planner', icon: BarChart3, desc: 'Graphs & roadmap' },
-            { href: '/hq/knowledge', label: 'Knowledge Docs', icon: BookOpen, desc: 'Specs & runbooks' },
+            { href: '/hq/knowledge', label: 'Team docs', icon: BookOpen, desc: 'Specs & runbooks' },
             { href: '/rexillar?view=issues', label: 'Issues & PRs', icon: GitPullRequest, desc: 'GitHub triage' },
           ].map(tile => (
             <Link

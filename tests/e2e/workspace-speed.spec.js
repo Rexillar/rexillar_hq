@@ -32,6 +32,7 @@ test('workspace speed overlaps requests and reuses public list', async ({ page }
     await route.fulfill({ json: [{ name: 'example', private: false, owner: { login: 'Rexillar' } }] });
   });
   await page.route('**/api/rexillar/public/repos/Rexillar/example/contents', route => route.fulfill({ json: [{ type: 'dir', name: 'src', path: 'src' }] }));
+  await page.route('**/api/rexillar/public/repos/Rexillar/example/git/trees/HEAD', route => route.fulfill({ json:{tree:[{type:'blob',path:'README.md'}]} }));
   await page.route('**/api/rexillar/public/repos/Rexillar/example/readme', route => route.fulfill({ json: { path: 'README.md', size: 5, encoding: 'base64', content: 'SGVsbG8=' } }));
   await page.goto('/hq/architecture', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('button', { name: 'Open navigation' })).toBeVisible();
@@ -42,10 +43,12 @@ test('workspace speed overlaps requests and reuses public list', async ({ page }
   console.log('Content visible (ms)', Date.now() - start, requests);
   const next = Date.now();
   await page.getByRole('button', { name: 'Open navigation' }).click();
-  await page.getByRole('link', { name: 'Knowledge', exact: true }).click();
+  await page.getByRole('link', { name: 'Documentation', exact: true }).click();
   await expect(page.getByText('Hello', { exact: true })).toBeVisible();
   console.log('Second view (ms)', Date.now() - next);
-  expect(requests).toHaveLength(2);
+  // Recheck membership for team tabs without re-fetching the public repository list.
+  expect(requests.filter(r => r.kind === 'list')).toHaveLength(1);
+  expect(requests.filter(r => r.kind === 'access')).toHaveLength(2);
   expect(Math.abs(requests[0].at - requests[1].at)).toBeLessThan(600);
   expect(privateCalls).toBe(0);
 });

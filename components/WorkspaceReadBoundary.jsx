@@ -11,7 +11,7 @@ import { WorkspaceAccess } from './WorkspaceAccess';
 import WorkspaceLoading from './WorkspaceLoading';
 import { publicRepositories } from '@/lib/public-reader';
 
-const titles = { architecture: 'Architecture', git: 'Git history', docs: 'Documentation', projects: 'Projects', members: 'Community', team: 'Team', room: 'Discussion', rexillar: 'My Work', knowledge: 'Knowledge', delivery: 'Delivery' };
+const titles = { architecture: 'Architecture', git: 'Git history', docs: 'Documentation', projects: 'Projects', members: 'Community', team: 'Team', room: 'Discussion', rexillar: 'My Work', knowledge: 'Team docs', delivery: 'Delivery' };
 const byRoute = { architecture: 'architecture', git: 'git', docs: 'docs', knowledge: 'docs', impact: 'pulls', triage: 'issues', release: 'releases', delivery: 'releases', members: 'contributors', planner: 'issues', decisions: 'docs', room: 'issues', team: 'contributors' };
 
 export default function WorkspaceReadBoundary({ children, persistent, publicSection }) {

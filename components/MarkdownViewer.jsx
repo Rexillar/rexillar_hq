@@ -1,13 +1,14 @@
 'use client';
 
+import { resolveMarkdownLink } from '@/lib/documentation';
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 
 function isSafeHref(href) {
-  return /^(https?:\/\/|\/|#)/i.test(String(href || '').trim());
+  return /^(https?:\/\/|\/(?![\/\\])|#)/i.test(String(href || '').trim());
 }
 
-function renderInline(text, keyPrefix) {
+function inlineTokens(text, keyPrefix, current, base) {
   const parts = [];
   const tokenRe = /(\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*)/g;
   let lastIndex = 0;
@@ -20,7 +21,7 @@ function renderInline(text, keyPrefix) {
     }
     const key = `${keyPrefix}-${idx++}`;
     if (match[2] && match[3]) {
-      const href = match[3].trim();
+      const href = resolveMarkdownLink(match[3].trim(), current, base);
       parts.push(
         isSafeHref(href) ? (
           <a
@@ -214,11 +215,12 @@ function parseBlocks(markdown) {
   return blocks;
 }
 
-export default function MarkdownViewer({ content }) {
+export default function MarkdownViewer({ content, filePath, base }) {
+  const renderInline = (text, key) => inlineTokens(text, key, filePath, base);
   if (!String(content || '').trim()) {
     return (
       <div className="py-12 text-center text-xs text-zinc-500">
-        Empty Markdown document. Switch to Split or Markdown mode to start writing.
+        This document is empty.
       </div>
     );
   }
@@ -226,7 +228,7 @@ export default function MarkdownViewer({ content }) {
   const blocks = parseBlocks(content);
 
   return (
-    <article className="space-y-3 text-xs leading-relaxed text-zinc-300">
+    <article className="space-y-4 text-[15px] leading-7 text-zinc-300 [overflow-wrap:anywhere]">
       {blocks.map((block, idx) => {
         if (block.type === 'code') {
           return <CodeBlock key={idx} lang={block.lang} code={block.code} />;
@@ -236,14 +238,14 @@ export default function MarkdownViewer({ content }) {
         }
         if (block.type === 'heading') {
           const classes = {
-            1: 'border-b border-white/[0.08] pb-2 text-lg font-semibold text-zinc-100',
-            2: 'mt-4 text-base font-semibold text-zinc-100',
-            3: 'mt-3 text-sm font-semibold text-zinc-100',
+            1: 'border-b border-white/[0.08] pb-3 text-2xl tracking-tight font-semibold text-zinc-100',
+            2: 'mt-6 text-xl font-semibold text-zinc-100',
+            3: 'mt-4 text-base font-semibold text-zinc-100',
             4: 'mt-2 text-xs font-semibold uppercase tracking-wider text-zinc-300',
           }[block.level];
           const Tag = `h${block.level}`;
           return (
-            <Tag key={idx} className={classes}>
+            <Tag key={idx} id={block.text.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ /g, '-')} className={classes}>
               {renderInline(block.text, `h-${idx}`)}
             </Tag>
           );

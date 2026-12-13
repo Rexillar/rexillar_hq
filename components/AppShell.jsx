@@ -16,7 +16,7 @@ import { useWorkspaceAccess } from './WorkspaceAccess';
 import { workspaceNavigation } from '@/lib/workspace-navigation';
 
 const icons = { Home: House, 'My Work': CircleCheck, Projects: FolderKanban, Code: Code2,
-  Knowledge: BookOpen, Intelligence: BarChart3, Community: Users, Settings };
+  Documentation: BookOpen, Intelligence: BarChart3, Community: Users, Settings };
 const preference = 'rexillar:sidebar-collapsed';
 
 function ModuleList({ modules, compact, close }) {

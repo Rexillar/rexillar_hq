@@ -62,3 +62,24 @@
 @keyframes hq-drawer-in{from{transform:translateX(-100%)}to{transform:translateX(0)}}
 
 .hq-nav-loading i{display:block;max-width:600px;height:40px;margin-bottom:16px;background:#171a20;border-radius:8px}
+
+/* Repository documentation */
+.doc-explorer { position: sticky; top: 0; display: flex; flex-direction: column; width: clamp(214px, 23vw, 290px); max-height: calc(100dvh - 155px); padding-right: 14px; border-right: 1px solid #ffffff14; }
+.doc-drawer { margin: 0; width: min(90vw, 360px); height: 100dvh; max-height: 100dvh; padding: max(16px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom)); background: #121418; color: #f4f4f5; }
+.doc-drawer[open] { display: flex; flex-direction: column; }
+.doc-drawer::backdrop { background: #000a; }
+.doc-tool, .doc-item { display: flex; align-items: center; gap: 8px; border-radius: 7px; min-height: 34px; padding: 6px 9px; font-size: 13px; color: #c4c7cd; }
+.doc-item { width: 100%; text-align: left; cursor: pointer; }
+.doc-item svg { flex-shrink: 0; }
+.doc-item::-webkit-details-marker { display: none; }
+details[open] > summary.doc-item svg:first-child { transform: rotate(90deg); }
+.doc-item:hover, .doc-tool:hover { background: #ffffff0b; color: white; }
+.doc-item[aria-current="page"] { color: #c8f65d; background: #c8f65d12; }
+.doc-reading { max-width: 82ch; padding: 16px clamp(0px, 2vw, 32px) 64px; margin: 0 auto; }
+.doc-reading th { white-space: nowrap; }
+.doc-reading article :is(h2,h3,h4) { margin-top: 1.75em; }
+@media (max-width: 959px) {
+  .doc-explorer { display: none; }
+  .doc-tool, .doc-item { min-height: 44px; }
+  .doc-reading { padding: 6px 0 44px; }
+}

@@ -8,7 +8,7 @@ describe('workspace navigation', () => {
   it('keeps the eight modules stable across roles', () => {
     for (const admitted of [false, true]) {
       const groups = map('/hq', { admitted });
-      expect(groups.map(group => group.label)).toEqual(['Home','My Work','Projects','Code','Knowledge','Intelligence','Community','Settings']);
+      expect(groups.map(group => group.label)).toEqual(['Home','My Work','Projects','Code','Documentation','Intelligence','Community','Settings']);
       expect(new Set(links(groups)).size).toBe(links(groups).length);
     }
   });
