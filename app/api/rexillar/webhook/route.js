@@ -36,8 +36,16 @@ export async function POST(request) {
       if (removed && /^\d+$/.test(githubId)) {
         const account = await User.findOne({ primaryGithubId:githubId }).select('_id').lean();
         if (account) {
-          const result = await WorkspaceMember.updateMany({ userId:account._id }, { $set:{ admissionStatus:'REVOKED' } });
-          revoked = result.modifiedCount > 0;
+          const filter = { userId:account._id };
+          const update = { $set:{ admissionStatus:'REVOKED' }, $setOnInsert:{ githubLogin:login } };
+          let result;
+          try {
+            result = await WorkspaceMember.updateOne(filter, update, { upsert:true });
+          } catch (error) {
+            if (error.code !== 11000) throw error;
+            result = await WorkspaceMember.updateOne(filter, update);
+          }
+          revoked = result.modifiedCount > 0 || result.upsertedCount > 0;
         }
       } else if (removed && !githubId && login) {
         const result = await WorkspaceMember.updateMany({ githubLogin:login }, { $set:{ admissionStatus:'REVOKED' } });

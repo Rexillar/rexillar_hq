@@ -29,6 +29,7 @@ export async function GET(request) {
     if (membership) {
       user.githubOrgMembership = membership;
       user.githubOrgMembershipCheckedAt = new Date();
+      if (membership === 'ACTIVE') user.githubOrgActiveAt = user.githubOrgMembershipCheckedAt;
     }
     await user.save();
     if (state) await OAuthState.deleteOne({ _id: state._id });

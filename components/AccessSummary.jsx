@@ -28,7 +28,8 @@ export default function AccessSummary() {
     </div>
     {!access ? <p role="status">Checking access…</p> : <>
       {access.status && <p><strong className="text-zinc-100">{access.admitted ? labels[access.role] : access.status === 'REVOKED' ? 'Team access revoked' : 'Public reader'}</strong>
-        {' · '}{access.admitted ? 'Admitted to HQ' : access.status === 'PENDING' ? 'Awaiting team approval' : 'Public repositories only'}</p>}
+        {' · '}{access.admitted ? 'Admitted to HQ' : access.status === 'PENDING' ? 'Awaiting team approval' :
+          access.status === 'MEMBERSHIP_UNVERIFIED' ? 'GitHub membership needs verification' : 'Public repositories only'}</p>}
       {access.status && <p>Public reviews · {access.reviewWrite ? 'Can post and reply' : access.status === 'REVOKED' ? 'Unavailable' : 'Read only'}</p>}
       {githubMembership[access.githubOrgMembership] && <p>GitHub · {githubMembership[access.githubOrgMembership]}</p>}
       {access.status && !access.admitted && <p>GitHub sign-in gives you public browsing. Ask an HQ owner to check your handle in Community → Members. If this is the wrong account, sign out and switch GitHub accounts.</p>}
