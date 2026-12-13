@@ -29,7 +29,7 @@ export default function PublicRepositories() {
         <Link className="text-sm text-lime-300" href={'/rexillar/history/' + encodeURIComponent(repo.name)}>Inspect Git history</Link>
         <h2 className="text-lg font-medium"><a href={base}>{repo.name}</a></h2>
         {repo.description && <p className="text-sm text-zinc-400">{repo.description}</p>}
-        <nav aria-label={repo.name + ' resources'} className="flex flex-wrap gap-4 text-sm text-lime-300">{[['Architecture','architecture'],['Branches','branches'],['Issues','issues'],['Pull requests','pulls'],['Releases','releases'],['Documentation','docs']].map(([label,section]) => <Link key={section} href={'/explore/' + section + '?repo=' + encodeURIComponent(repo.name)}>{label}</Link>)}</nav>
+        <nav aria-label={repo.name + ' resources'} className="flex flex-wrap gap-4 text-sm text-lime-300">{[['Architecture','architecture'],['Issues','issues'],['Documentation','docs']].map(([label,section]) => <Link key={section} href={'/explore/' + section + '?repo=' + encodeURIComponent(repo.name)}>{label}</Link>)}</nav>
       </article>;
     })}</main></AppShell>;
 }

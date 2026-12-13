@@ -20,8 +20,8 @@ export default function ImpactStationPage() {
 
   const load = useCallback(async (opts = {}) => {
     const targetRepo = opts.repo ?? repo;
-    const targetSha = opts.sha ?? sha;
-    const targetPr = opts.pr ?? pr;
+    const targetSha = opts.sha || '';
+    const targetPr = opts.pr || '';
     setLoading(true);
     try {
       const q = new URLSearchParams({ repo: targetRepo });
@@ -37,7 +37,7 @@ export default function ImpactStationPage() {
     } finally {
       setLoading(false);
     }
-  }, [repo, sha, pr]);
+  }, [repo]);
 
   useEffect(() => {
     load({ repo, sha: '', pr: '' });
@@ -52,7 +52,7 @@ export default function ImpactStationPage() {
         : 'success';
 
   return (
-    <AppShell repository={repo}>
+    <AppShell repository={data?.repoName || data?.repo || repo}>
       <main className="mx-auto w-full max-w-[1440px] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#13151A] p-4">
           <div className="min-w-0">
@@ -65,7 +65,7 @@ export default function ImpactStationPage() {
             <select
               aria-label="Select repository"
               className="h-9 rounded-lg border border-white/[0.1] bg-[#0B0C10] px-3 font-mono text-xs text-zinc-100"
-              value={repo}
+              value={data?.repoName || data?.repo || repo}
               onChange={e => {
                 const nextRepo = e.target.value;
                 setRepo(nextRepo);

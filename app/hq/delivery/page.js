@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, RefreshCw, Rocket, XCircle } from 'lucide-react';
+import useWorkspaceRepo from '@/lib/use-workspace-repo';
 import AppShell from '@/components/AppShell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,7 +17,7 @@ function conclusionTone(value) {
 
 export default function DeliveryStationPage() {
   const [data, setData] = useState(null);
-  const [repo, setRepo] = useState('rexillar_app');
+  const [repo, setRepo] = useWorkspaceRepo();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -58,7 +59,7 @@ export default function DeliveryStationPage() {
               <select
                 aria-label="Select repository"
                 className="h-8 rounded-lg border border-white/[0.1] bg-[#14161B] px-2.5 text-xs text-zinc-100"
-                value={repo}
+                value={data?.repoName || data?.repo || repo}
                 onChange={e => setRepo(e.target.value)}
               >
                 {data.availableRepos.map(name => (

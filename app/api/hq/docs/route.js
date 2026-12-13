@@ -1,9 +1,10 @@
+import { requireRepositoryWrite } from '@/lib/github-write-access';
 import { markdownPath, markdownFiles, firstDocument } from '@/lib/documentation';
 import { resolveReadTarget } from '@/lib/repository-reads';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { validateDocPath } from '@/lib/docs-path';
-import { getActiveOrg, getDefaultRepo, getGitHubAuthToken, github, memberFor } from '@/lib/rexillar';
+import { getActiveOrg, getDefaultRepo, github, memberFor } from '@/lib/rexillar';
 import { requireSession } from '@/lib/require-session';
 import DocumentationAudit from '@/models/DocumentationAudit';
 import DocumentationDraft from '@/models/DocumentationDraft';
@@ -42,15 +43,14 @@ export async function GET(request) {
 
     const canEdit = ['ADMIN', 'MAINTAINER'].includes(member.role);
     const scope = { organization: activeOrg, repository: repo };
-    const [tree, drafts, audits, token] = await Promise.all([
+    const [tree, audits, writeCapable] = await Promise.all([
       github(base + '/git/trees/HEAD?recursive=1').catch(() => null),
-      canEdit ? DocumentationDraft.find(scope).sort({ updatedAt: -1 }).lean() : [],
       canEdit ? DocumentationAudit.find(scope).sort({ createdAt: -1 }).limit(20).lean() : [],
-      canEdit ? getGitHubAuthToken().catch(() => '') : '',
+      canEdit && requireRepositoryWrite(session, repo, 'publish').then(() => true, () => false),
     ]);
     const files = markdownFiles(tree?.tree || []);
     const filePath = requestedPath || firstDocument(files) || (!tree || tree.truncated ? 'README.md' : '');
-    const draft = drafts.find(d => d.filePath === filePath) || null;
+    const draft = canEdit && filePath ? await DocumentationDraft.findOne({ ...scope, filePath }).lean() : null;
     let liveContent = '', liveSha = '', fileError = '';
     if (filePath) {
       try {
@@ -67,7 +67,7 @@ export async function GET(request) {
         repository: activeOrg + '/' + repo, repoName: repo, availableRepos: allowed,
         files, filePath, liveContent, liveSha, fileError, incomplete: !tree || Boolean(tree.truncated),
         liveUrl: 'https://github.com/' + activeOrg + '/' + repo + '/blob/HEAD/' + filePath.split('/').map(encodeURIComponent).join('/'),
-        draft, drafts, audits, role: member.role, writeCapable: Boolean(token) && canEdit,
+        draft, audits, role: member.role, writeCapable,
       },
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {

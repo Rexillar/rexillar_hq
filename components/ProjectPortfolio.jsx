@@ -24,6 +24,7 @@ export default function ProjectPortfolio() {
   const [role, setRole] = useState('');
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
+  const [filtered, setFiltered] = useState(false);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -38,6 +39,7 @@ export default function ProjectPortfolio() {
       const result = await response.json();
       if (!result.success) throw new Error(result.error || 'Could not load projects.');
       setUnavailable(Boolean(result.repositoryCheckUnavailable));
+      setFiltered(Boolean(result.filtered));
       setProjects(result.data || []);
       setRepositories(result.repositories || []);
       setRole(result.member?.role || '');
@@ -127,7 +129,8 @@ export default function ProjectPortfolio() {
           </div>
         )}
 
-        {!loading && !error && !unavailable && !projects.length && (
+        {!loading && !error && filtered && <p role="status">No projects match your repository access. <a href="/account" className="rx-link">Check account and access</a></p>}
+        {!loading && !error && !unavailable && !filtered && !projects.length && (
           <Card className="max-w-xl p-6">
             <h2 className="text-base font-semibold text-zinc-100">No organization projects yet</h2>
             <p className="mt-1.5 text-sm text-zinc-400">

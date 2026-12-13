@@ -28,8 +28,8 @@ export async function GET(request) {
     let syncMode = 'cached';
     if (existingCount === 0 && ['ADMIN', 'MAINTAINER'].includes(member.role)) {
       try {
-        await syncRexillarRepositories(activeOrg);
-        syncMode = 'auto-synced';
+        const result = await syncRexillarRepositories(activeOrg);
+        syncMode = result.complete ? 'auto-synced' : 'failed';
       } catch {
         syncMode = 'failed';
       }

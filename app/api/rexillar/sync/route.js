@@ -19,6 +19,6 @@ export async function POST(request) {
     const data = await syncRexillarRepositories();
     return NextResponse.json({ success: true, data });
   } catch (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 502 });
+    return NextResponse.json({ success: false, error: error.message }, { status: error.status || 502 });
   }
 }

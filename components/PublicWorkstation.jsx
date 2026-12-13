@@ -1,5 +1,6 @@
 'use client';
 
+import { isLegacyHQ, verifiedHQ } from '@/lib/repo-identity';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { LoadingRows } from './WorkspaceLoading';
@@ -29,10 +30,12 @@ export default function PublicWorkstation({ section = 'architecture', initialRep
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
-      const names = (await publicRepositories()).map(repo => repo.name);
+      const catalog = await publicRepositories();
+      const names = catalog.map(repo => repo.name);
       if (controller.signal.aborted) return;
       setRepos(names);
-      const target = section === 'docs' && (initialRepo || new URLSearchParams(location.search).get('repo'));
+      let target = initialRepo || new URLSearchParams(location.search).get('repo');
+      if (isLegacyHQ(target) && !names.some(isLegacyHQ)) target = catalog.find(verifiedHQ)?.name || target;
       if (target && names.length) {
         const matched = names.find(name => name.toLowerCase() === target.toLowerCase());
         setRepo(matched || '');

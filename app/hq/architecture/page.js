@@ -285,7 +285,7 @@ export default function ArchitectureExplorerPage() {
   }
 
   return (
-    <AppShell repository={repo}>
+    <AppShell repository={graphData?.repoName || repo}>
       <main className="flex h-[calc(100dvh-148px)] flex-col gap-2.5 overflow-hidden md:h-[calc(100dvh-108px)]">
         {/* Compact single-bar header */}
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-2.5">
@@ -305,7 +305,7 @@ export default function ArchitectureExplorerPage() {
               <select
                 aria-label="Select repository"
                 className="h-8 max-w-[130px] rounded-lg border border-white/[0.1] bg-[#14161B] px-2 text-xs text-zinc-100 sm:max-w-none"
-                value={repo}
+                value={graphData?.repoName || repo}
                 onChange={e => { setSelectedNode(null); setRepo(e.target.value); }}
               >
                 {graphData.availableRepos.map(name => (

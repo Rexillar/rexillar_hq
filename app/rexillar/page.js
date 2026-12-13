@@ -24,7 +24,7 @@ export default function OpenThreadPage() {
 
 function WorkspaceEntry() {
   const params = useSearchParams();
-  return Object.hasOwn(views, params.get('view')) ? <WorkspaceReadBoundary publicSection={params.get('view') === 'team' ? 'contributors' : 'issues'}><OpenThreadView /></WorkspaceReadBoundary> : <PublicRepositories />;
+  return Object.hasOwn(views, params.get('view')) ? <WorkspaceReadBoundary publicSection={params.get('view') === 'mywork' ? 'assignments' : params.get('view')}><OpenThreadView /></WorkspaceReadBoundary> : <PublicRepositories />;
 }
 
 function OpenThreadView() {

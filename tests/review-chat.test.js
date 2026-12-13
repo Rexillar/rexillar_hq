@@ -10,7 +10,7 @@ vi.mock('@/lib/mongodb', () => ({ default: vi.fn() }));
 vi.mock('@/lib/require-session', () => ({ requireSession: async () => ({ session: { userId: 'u1', name: 'Test' } }) }));
 vi.mock('@/lib/rexillar', () => ({ github: vi.fn(), memberFor: vi.fn() }));
 vi.mock('@/models/WorkspaceMember', () => ({ default: { findOne: vi.fn(), find: vi.fn() } }));
-vi.mock('@/models/TeamMessage', () => ({ default: { findOneAndUpdate:vi.fn(), create: vi.fn(), aggregate:vi.fn(), exists: vi.fn(), find: vi.fn() } }));
+vi.mock('@/models/TeamMessage', () => ({ default: { findOne:vi.fn(), findOneAndUpdate:vi.fn(), create: vi.fn(), aggregate:vi.fn(), exists: vi.fn(), find: vi.fn() } }));
 vi.mock('@/models/ChatThrottle', () => ({ default: { findOneAndUpdate: vi.fn() } }));
 
 const post = (extra = {}) => POST({ json: async () => ({ channel: 'reviews', body: 'Check this', ...extra }) });
@@ -36,9 +36,9 @@ it('allows ordinary signed-in reviewers and saves public insights', async () => 
 });
 it('never fetches private commit details', async () => {
   github.mockResolvedValue({ private: true });
-  await post({ githubUrl: 'app@deadbee' });
+  expect((await post({ githubUrl: 'app@deadbee' })).status).toBe(422);
   expect(github).toHaveBeenCalledTimes(1);
-  expect(Message.create.mock.calls[0][0].insight).toBeUndefined();
+  expect(Message.create).not.toHaveBeenCalled();
 });
 it('keeps internal rooms gated', async () => {
   memberFor.mockRejectedValue({ status: 403 });
@@ -143,4 +143,52 @@ it('rejects invalid IDs, ambiguous deletion and revoked access',async()=>{
   member({role:'ADMIN',admissionStatus:'REVOKED'});
   expect((await mutate(DELETE)).status).toBe(403);
   expect(Message.findOneAndUpdate).not.toHaveBeenCalled();
+});
+
+it('acknowledges a lost send response without a second write or GitHub lookup',async()=>{
+  const clientId='unique-delivery-123';
+  Message.findOne.mockReturnValue({select:()=>({lean:async()=>({_id:'saved'})})});
+  const response=await post({clientId,githubUrl:'app@deadbee'});
+  expect(await response.json()).toMatchObject({success:true,replayed:true,data:{_id:'saved'}});
+  expect(Message.findOne).toHaveBeenCalledWith({sendKey:'u1:'+clientId,authorUserId:'u1'});
+  expect(Message.create).not.toHaveBeenCalled();
+  expect(Throttle.findOneAndUpdate).not.toHaveBeenCalled();
+  expect(github).not.toHaveBeenCalled();
+});
+it('only assigns a request to an eligible directory entry', async()=>{
+  const request={review:true,githubUrl:'app@deadbee',reviewer:'jo',reviewerId:'forged'};
+  expect((await post(request)).status).toBe(403);
+  admitted([{userId:'u2',githubLogin:'jo',role:'VIEWER'}]);
+  expect((await post(request)).status).toBe(400);
+  admitted([{userId:'u2',githubLogin:'jo',role:'CONTRIBUTOR'}]);
+  github.mockResolvedValueOnce({private:false,visibility:'public',owner:{login:'Rexillar'}})
+    .mockResolvedValueOnce({sha:'deadbeef',commit:{message:'Fix'},stats:{additions:1,deletions:0},files:[]});
+  expect((await post(request)).status).toBe(200);
+  expect(Message.create).toHaveBeenCalledWith(expect.objectContaining({reviewerId:'u2',reviewerLogin:'jo',reviewState:'OPEN'}));
+});
+it('restricts review transitions to the requester or current admitted reviewer and checks the previous state',async()=>{
+  admitted([]);
+  Message.findOneAndUpdate.mockResolvedValueOnce({}).mockResolvedValueOnce(null);
+  expect((await mutate(PATCH,{reviewState:'RESOLVED'})).status).toBe(200);
+  const [target,update]=Message.findOneAndUpdate.mock.calls[0];
+  expect(target).toMatchObject({reviewState:'OPEN',parentId:null,deletedAt:null,$or:[{authorUserId:'u1'},{reviewerId:'u1'}]});
+  expect(update.$set.resolvedAt).toBeInstanceOf(Date);
+  member(null);
+  expect((await mutate(PATCH,{reviewState:'OPEN'})).status).toBe(409);
+  expect(Message.findOneAndUpdate.mock.calls[1][0].$or).toEqual([{authorUserId:'u1'}]);
+});
+
+it('does not create a review for a missing public change',async()=>{
+  github.mockResolvedValueOnce({private:false,visibility:'public',owner:{login:'Rexillar'}}).mockRejectedValueOnce(new Error('unavailable'));
+  const result=await post({githubUrl:'https://github.com/Rexillar/app/pull/55',review:true});
+  expect(result.status).toBe(422);
+  expect(Message.create).not.toHaveBeenCalled();
+});
+it('lets a client retry an interrupted write with the same send key',async()=>{
+  Message.findOne.mockReturnValue({select:()=>({lean:async()=>null})});
+  Message.create.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({_id:'saved'});
+  const clientId='unique-attempt-1234';
+  expect((await post({clientId})).status).toBe(500);
+  expect((await post({clientId})).status).toBe(200);
+  expect(Message.create.mock.calls.map(([row])=>row.sendKey)).toEqual(['u1:'+clientId,'u1:'+clientId]);
 });

@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { ChevronRight, FileText, Folder, Link2, PanelLeft, RefreshCw, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { documentTree, documentLink } from '@/lib/documentation';
-import { loadPublicSection } from '@/lib/public-reader';
+
 
 function Tree({ node, prefix = '', current, choose }) {
   const entry = path => (
@@ -28,53 +28,38 @@ function Tree({ node, prefix = '', current, choose }) {
   </>;
 }
 
-async function readSource(repo, path, isPublic, signal) {
-  if (isPublic) {
-    const result = await loadPublicSection(repo, 'docs', path, signal);
-    if (result.text == null) throw new Error('Preview unavailable');
-    return result.text;
-  }
-  const params = new URLSearchParams({ repo, path, contentOnly: '1' });
-  const response = await fetch('/api/hq/docs?' + params, { signal, cache: 'no-store' });
-  const json = await response.json();
-  if (!response.ok || typeof json.data?.text !== 'string') throw new Error('Preview unavailable');
-  return json.data.text;
-}
-
 function Explorer({ repo, files, current, choose, isPublic, incomplete, reload, close }) {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sources, setSources] = useState(new Map());
-  const [failed, setFailed] = useState(0);
+  const [search, setSearch] = useState(null);
+  const [failed, setFailed] = useState('');
   const request = useRef(null);
   useEffect(() => () => request.current?.abort(), []);
   const root = useMemo(() => documentTree(files), [files]);
   const needle = query.trim().toLowerCase();
   const results = needle ? files.filter(path => path.toLowerCase().includes(needle) ||
-    sources.get(path)?.includes(needle)) : [];
-  const missing = files.filter(path => !sources.has(path));
+    search?.matches.includes(path)) : [];
+  const remaining = !search || search.cursor < search.total;
+
   async function searchContents(e) {
     e.preventDefault();
-    if (busy || !needle || !missing.length) return;
+    if (busy || !needle || !remaining) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
-    setFailed(0);
-    // Only search contents on request. Limit simultaneous GitHub reads and retain results in this view.
-    const batch = missing.slice(0, 30);
-    const worker = async () => {
-      while (batch.length && !controller.signal.aborted) {
-        const path = batch.shift();
-        try {
-          const text = await readSource(repo, path, isPublic, controller.signal);
-          if (!controller.signal.aborted) setSources(old => new Map(old).set(path, text.toLowerCase()));
-        } catch {
-          if (!controller.signal.aborted) setFailed(n => n + 1);
-        }
-      }
-    };
-    await Promise.all([worker(), worker()]);
-    if (!controller.signal.aborted) setBusy(false);
+    setFailed('');
+    try {
+      const response = await fetch('/api/rexillar/document-search', {
+        method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({repo,query:needle,public:!!isPublic,offset:search?.cursor || 0,revision:search?.revision}),
+      });
+      const result = await response.json();
+      if (!response.ok || !Array.isArray(result.matches)) throw new Error(result.error || 'Search unavailable.');
+      if (!controller.signal.aborted) setSearch({...result,
+        matches:[...(search?.matches || []), ...result.matches],skipped:(search?.skipped || 0)+result.skipped});
+    } catch (error) {
+      if (!controller.signal.aborted) { setSearch(null); setFailed(error.message); }
+    } finally { if (!controller.signal.aborted) setBusy(false); }
   }
   return <div className="flex min-h-0 flex-col gap-3">
     <div className="flex items-center justify-between gap-2">
@@ -88,14 +73,15 @@ function Explorer({ repo, files, current, choose, isPublic, incomplete, reload, 
       <label className="flex items-center gap-2 rounded-lg border border-white/15 bg-black/20 px-3 focus-within:border-lime-300">
         <Search size={15} className="shrink-0 text-zinc-400"/>
         <input type="search" aria-label="Search documents" placeholder="Search documents" value={query}
-          onChange={e => setQuery(e.target.value)} className="h-10 min-w-0 flex-1 bg-transparent text-sm text-white outline-none"/>
+          maxLength={200} onChange={e => { request.current?.abort(); setBusy(false); setQuery(e.target.value); setSearch(null); setFailed(''); }} className="h-10 min-w-0 flex-1 bg-transparent text-sm text-white outline-none"/>
       </label>
       {needle && <div className="space-y-1 text-xs text-zinc-400">
-        {missing.length > 0 && <button type="submit" className="min-h-8 text-[#C8F65D]" disabled={busy}>
-          {busy ? 'Searching…' : sources.size ? 'Search remaining contents' : 'Search file contents'}
+        {remaining && <button type="submit" className="min-h-8 text-[#C8F65D]" disabled={busy}>
+          {busy ? 'Searching…' : search ? 'Search remaining contents' : 'Search file contents'}
         </button>}
-        <p role="status">{results.length} matches · {sources.size}/{files.length} contents searched</p>
-        {failed > 0 && <p>{failed} files unavailable. Try again.</p>}
+        <p role="status">{results.length} matches · {search?.cursor || 0}/{search?.total ?? files.length} files checked</p>
+        {failed && <p role="alert">{failed}</p>}
+        {!!search?.skipped && <p>{search.skipped} files unavailable or too large.</p>}
       </div>}
     </form>
     {incomplete && <p role="status" className="text-xs text-amber-200">GitHub returned an incomplete file list. Refresh files to retry.</p>}

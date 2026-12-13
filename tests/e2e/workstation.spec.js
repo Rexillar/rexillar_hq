@@ -587,6 +587,7 @@ test('docs opens in MD Viewer and switches modes without rendering unsafe links'
 test('public documentation supports deep links, folders, search and the mobile file drawer', async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: 'ops_session', value: await createTestSessionCookie(), url: baseURL }]);
   await page.route('**/api/hq/access', route => route.fulfill({json:{admitted:true,canManage:true}}));
+  await page.route('**/api/rexillar/document-search',route=>route.fulfill({json:{matches:['docs/Runbook.md'],cursor:4,total:4,skipped:0}}));
   const paths = {
     'README.md': '# Workspace handbook\n\n[Start here](docs/how%20to/Guide.md)',
     'docs/how to/Guide.md': '# First steps\n\n[Back](../../README.md)',
@@ -663,4 +664,86 @@ test('team docs open by ID and render Markdown for read-only members', async ({p
   await expect(page).toHaveURL(/knowledge\?repo=sample$/);
   await page.getByRole('button',{name:/Release guide/}).click();
   await expect(page).toHaveURL(/doc=abc/);
+});
+
+test('mobile review keeps the same send ID on retry and can be resolved and reopened',async({page,context,baseURL})=>{
+  await context.addCookies([{name:'ops_session',value:await createTestSessionCookie(),url:baseURL}]);
+  await page.setViewportSize({width:375,height:740});
+  await mockAuthenticatedWorkspace(page);
+  const sent=[];
+  let row;
+  await page.route('**/api/rexillar/messages**',route=>{
+    const request=route.request();
+    if (request.url().includes('mentions=1')) return route.fulfill({json:{success:true,logins:['alex'],reviewers:['alex']}});
+    if (request.method()==='POST') {
+      const input=request.postDataJSON();
+      sent.push(input);
+      if (sent.length===1) return route.abort();
+      row={_id:'b'.repeat(24),authorName:'Test',createdAt:new Date().toISOString(),body:input.body,reviewerLogin:input.reviewer,
+        githubUrl:input.githubUrl,reviewState:'OPEN',canResolve:true};
+      return route.fulfill({json:{success:true,data:{_id:row._id}}});
+    }
+    if (request.method()==='PATCH') {
+      row.reviewState=request.postDataJSON().reviewState;
+      return route.fulfill({json:{success:true}});
+    }
+    return route.fulfill({json:{success:true,account:'member',writable:true,canMention:true,data:row?[row]:[]}});
+  });
+  await page.goto('/hq/room/reviews?compose=1');
+  await page.getByLabel('Rexillar commit, issue or pull request').fill('app@deadbee');
+  await page.getByLabel('Reviewer',{exact:true}).selectOption('alex');
+  await page.getByPlaceholder('Ask for a review…').fill('Check the pagination fix');
+  await page.getByRole('button',{name:'Send',exact:true}).click();
+  await page.getByRole('button',{name:'Retry send'}).click();
+  await expect(page.getByText('Check the pagination fix')).toBeVisible();
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).toMatchObject({review:true,reviewer:'alex',clientId:expect.any(String)});
+  expect(sent[1]).toEqual(sent[0]);
+  await page.getByRole('button',{name:'Resolve review'}).click();
+  await page.getByRole('button',{name:'Reopen review'}).click();
+  await expect(page.getByRole('button',{name:'Resolve review'})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test('Inbox opens an older thread and restores the reply draft after reload',async({page,context,baseURL})=>{
+  await context.addCookies([{name:'ops_session',value:await createTestSessionCookie(),url:baseURL}]);
+  await page.setViewportSize({width:390,height:770});
+  await mockAuthenticatedWorkspace(page);
+  const id='a'.repeat(24);
+  const item={id:'message-'+id,kind:'Reviews',title:'Check pagination',detail:'Alex',status:'unread',href:'/hq/room/reviews?thread='+id};
+  await page.route('**/api/rexillar/inbox**',route=>{
+    if (route.request().method()==='PATCH') item.status=route.request().postDataJSON().status;
+    return route.fulfill({json:{success:true,data:[item]}});
+  });
+  await page.route('**/api/rexillar/messages**',route=>{
+    const thread=new URL(route.request().url()).searchParams.get('parentId');
+    const root={_id:id,body:'Older review request',authorName:'Alex',createdAt:new Date().toISOString()};
+    return route.fulfill({json:{success:true,writable:true,account:'tester',parent:thread===id?root:null,data:[]}});
+  });
+  await page.goto('/hq/home?view=inbox');
+  await page.getByRole('button',{name:'Mark done'}).click();
+  await page.getByRole('button',{name:'Done',exact:true}).click();
+  await page.getByRole('link',{name:/Check pagination/}).click();
+  await expect(page.getByText('Older review request')).toBeVisible();
+  expect(item.status).toBe('done');
+  const reply=page.getByPlaceholder('Reply in thread…');
+  await reply.fill('The second page is covered.');
+  await page.reload();
+  await expect(reply).toHaveValue('The second page is covered.');
+  await page.getByRole('button',{name:'Close thread'}).click();
+  await expect(page).toHaveURL(/\/hq\/room\/reviews$/);
+  await expect(page.getByPlaceholder('Ask for a review…')).toHaveValue('');
+});
+
+test('Home shows GitHub connection advice instead of an empty review queue',async({page,context,baseURL})=>{
+  await context.addCookies([{name:'ops_session',value:await createTestSessionCookie(),url:baseURL}]);
+  await mockAuthenticatedWorkspace(page);
+  const status='Connect your GitHub login in Settings to see My Work.';
+  await page.route('**/api/rexillar/my-work',route=>route.fulfill({json:{success:true,data:{status,issues:[],reviews:[]}}}));
+  await page.route('**/api/rexillar/inbox**',route=>route.fulfill({json:{success:true,data:[]}}));
+  await page.route('**/api/rexillar/messages**',route=>route.fulfill({json:{success:true,writable:true,data:[]}}));
+  await page.goto('/hq/home');
+  await expect(page.getByText(status,{exact:false})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Check account'})).toHaveAttribute('href','/account');
+  await expect(page.getByText(/caught up|No pending GitHub reviews/i)).toHaveCount(0);
 });

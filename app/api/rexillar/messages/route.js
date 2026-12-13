@@ -1,3 +1,5 @@
+import { roomEvents } from '@/lib/room-events';
+import { workspacePolicy } from '@/lib/workspace-policy';
 import { handles, resolveMentions } from '@/lib/mentions';
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
@@ -19,7 +21,8 @@ async function access(session, channel) {
     // Public discussion never triggers admission or GitHub membership checks.
     const member = await WorkspaceMember.findOne({ userId: session.userId }).select('role admissionStatus').lean();
     if (member?.admissionStatus === 'REVOKED') return fail('Access revoked.', 403);
-    return { writable: member?.role !== 'VIEWER', admitted: member?.admissionStatus === 'ADMITTED', moderate: member?.admissionStatus === 'ADMITTED' && ['ADMIN','MAINTAINER'].includes(member.role) };
+    const policy = workspacePolicy(session, member);
+    return { writable:policy.reviewWrite, admitted:policy.admitted, moderate:policy.canManage };
   }
   const member = await memberFor(session);
   if (channel === 'maintainers' && !['ADMIN', 'MAINTAINER'].includes(member.role)) return fail('Maintainer access required.', 403);
@@ -39,20 +42,30 @@ async function reserve(key, duration) {
   }
 }
 
-async function preview(link) {
-  if (link?.kind !== 'commit') return undefined;
+async function preview(link, requireChange) {
   const path = '/repos/Rexillar/' + link.repo;
-  try {
-    const options = { redirect: 'error', signal: AbortSignal.timeout(5000) };
-    const repo = await github(path, options);
-    if (repo.private !== false || repo.visibility !== 'public' || repo.owner?.login?.toLowerCase() !== 'rexillar') return;
-    const detail = await github(path + '/commits/' + link.id, options);
-    if (detail.sha.startsWith(link.id)) return commitSummary(detail);
-  } catch { /* Keep the link usable during GitHub outages. */ }
+  const options = { redirect:'error', cache:'no-store', signal:AbortSignal.timeout(5000) };
+  const repo = await github(path, options).catch(() => null);
+  if (repo?.private !== false || repo.visibility !== 'public' || repo.owner?.login?.toLowerCase() !== 'rexillar') return {public:false};
+  if (link.kind === 'commit') {
+    try {
+      const detail = await github(path + '/commits/' + link.id, options);
+      if (detail.sha.startsWith(link.id)) return { public:true, verified:true, insight:commitSummary(detail) };
+    } catch { /* A confirmed public link remains useful without a summary. */ }
+  }
+  if (requireChange && link.kind === 'pull') {
+    const pull = await github(path + '/pulls/' + link.id, options).catch(() => null);
+    return {public:true, verified:String(pull?.number) === link.id};
+  }
+  return {public:true};
 }
 
 function present(row, user, permission) {
   const mine = String(row.authorUserId) === user;
+  if (row.reviewState) {
+    row.canResolve = permission.writable && (mine || (permission.admitted && String(row.reviewerId) === user));
+  }
+  delete row.reviewerId;
   row.canEdit = !row.deletedAt && permission.writable && mine;
   row.canRemove = !row.deletedAt && Boolean(row.canEdit || permission.moderate);
   row.mentioned = Boolean(row.mentionRecipients?.includes(user));
@@ -91,7 +104,7 @@ async function handle(request, method) {
       }
       const update = personal ? { $addToSet: { hiddenFor:user } } : {
         $set: { deletedAt:new Date(), removedBy:session.userId, body:'Message deleted', githubUrl:'' },
-        $unset: { insight:1, mentionTags:1, mentionRecipients:1, editedAt:1 },
+        $unset: { insight:1, mentionTags:1, mentionRecipients:1, editedAt:1, reviewerId:1, reviewerLogin:1, reviewState:1, resolvedAt:1 },
       };
       const previous = await TeamMessage.findOneAndUpdate(target,update);
       if (!previous) return fail('Message unavailable or already removed.',404);
@@ -102,17 +115,47 @@ async function handle(request, method) {
       admissionStatus:'ADMITTED', githubLogin:{ $ne:'' },
       ...(channel === 'maintainers' ? {role:{$in:['ADMIN','MAINTAINER']}} : {}),
     }).select('githubLogin userId role isMentor').lean();
+    if (!posting && input.watch === '1') return roomEvents(TeamMessage, channel, request.signal);
+    if (!posting && input.recent === '1' && channel === 'reviews') {
+      const changed = await TeamMessage.aggregate([
+        { $match:{ ...visible, deletedAt:null } },
+        { $sort:{createdAt:-1} }, { $limit:500 },
+        { $group:{_id:{ $ifNull:['$parentId','$_id'] }, activity:{ $max:'$createdAt' }} },
+        { $sort:{activity:-1} }, { $limit:20 },
+      ]);
+      const ids = changed.map(item=>item._id);
+      const roots = await TeamMessage.find({...visible, parentId:null,deletedAt:null,_id:{$in:ids}}).lean();
+      const byId = new Map(roots.map(row=>[String(row._id),row]));
+      const data=ids.map(id=>byId.get(String(id))).filter(Boolean).slice(0,5);
+      const counts=await TeamMessage.aggregate([
+        {$match:{...visible,deletedAt:null,parentId:{$in:data.map(row=>row._id)}}},
+        {$group:{_id:'$parentId',count:{$sum:1}}},
+      ]);
+      for(const row of data) {
+        present(row,user,permission);
+        row.replies=counts.find(c=>String(c._id)===String(row._id))?.count || 0;
+      }
+      return NextResponse.json({success:true,writable:permission.writable,data:data.reverse()});
+    }
     if (!posting && input.mentions === '1') {
       if (!canMention) return fail('Member access required.',403);
       const members = await directory();
       const logins = members.map(m => m.githubLogin.toLowerCase()).filter(name => name !== 'mentor');
       const mentors = members.filter(m => m.isMentor ?? (m.role === 'MENTOR')).length;
-      return NextResponse.json({success:true, logins:[...new Set(logins)].sort(), mentors}, {headers:{'Cache-Control':'private, no-store'}});
+      return NextResponse.json({success:true, logins:[...new Set(logins)].sort(), mentors, reviewers:members.filter(m=>m.role !== 'VIEWER').map(m=>m.githubLogin).sort()}, {headers:{'Cache-Control':'private, no-store'}});
     }
     if (!posting) {
       const parent = root ? await TeamMessage.findOne(root).select('+mentionRecipients').lean() : null;
       if (root && !parent) return fail('Thread not found.',404);
-      const rows = await TeamMessage.find({ ...visible, parentId }).select('+mentionRecipients').sort({ createdAt: -1 }).limit(100).lean();
+      if (input.before && !/^[a-f0-9]{24}$/i.test(input.before)) return fail('Invalid cursor.');
+      let target;
+      if (parentId && input.reply && /^[a-f0-9]{24}$/i.test(input.reply)) {
+        const row=await TeamMessage.findOne({...visible,parentId,_id:input.reply,deletedAt:null}).select('+mentionRecipients').lean();
+        if (row) target=present(row,user,permission);
+      }
+      const history = input.before ? { _id:{ $lt:input.before } } : {};
+      const limit = input.before ? 50 : 100;
+      const rows = await TeamMessage.find({ ...visible, parentId, ...history }).select('+mentionRecipients').sort({ _id:-1 }).limit(limit).lean();
       for (const row of rows) present(row,user,permission);
       if (!parentId && rows.length) {
         const counts = await TeamMessage.aggregate([
@@ -126,9 +169,20 @@ async function handle(request, method) {
           row.mentionedInThread = Boolean(thread?.tagged);
         }
       }
-      return NextResponse.json({ success: true, writable: permission.writable, canMention, parent: parent && present(parent,user,permission), data: rows.reverse() });
+      return NextResponse.json({ success: true, target, stream:true, account:session.githubLogin || user, more:rows.length === limit, writable: permission.writable, canMention, parent: parent && present(parent,user,permission), data: rows.reverse() });
     }
     if (!permission.writable) return fail('Viewers have read-only access.', 403);
+    if (method === 'PATCH' && input.reviewState !== undefined) {
+      if (channel !== 'reviews' || parentId || !['OPEN','RESOLVED'].includes(input.reviewState)) return fail('Invalid review change.');
+      const allowed = [{authorUserId:session.userId}];
+      if (permission.admitted) allowed.push({reviewerId:session.userId});
+      const resolve = input.reviewState === 'RESOLVED';
+      const updated = await TeamMessage.findOneAndUpdate({
+        ...target, deletedAt:null, reviewState:resolve ? 'OPEN' : 'RESOLVED', $or:allowed,
+      }, { $set: { reviewState:input.reviewState, resolvedAt:resolve ? new Date() : null } });
+      if (!updated) return fail('Review unavailable or already updated.',409);
+      return NextResponse.json({success:true});
+    }
     const body = typeof input.body === 'string' ? input.body.trim() : '';
     if (!body || body.length > 4000) return fail('Write between 1 and 4,000 characters.');
     const link = reviewLink(input.githubUrl);
@@ -147,16 +201,56 @@ async function handle(request, method) {
       if (!updated) return fail('Message changed or unavailable. Refresh before editing.',409);
       return NextResponse.json({success:true});
     }
+    const wantsReview = input.review === true && channel === 'reviews' && !parentId;
+    let reviewer;
+    if (input.reviewer) {
+      if (!wantsReview || !canMention || typeof input.reviewer !== 'string') return fail('Team access required to assign a reviewer.',403);
+      reviewer = (await directory()).find(m => m.githubLogin?.toLowerCase() === input.reviewer.toLowerCase() && m.role !== 'VIEWER');
+      if (!reviewer) return fail('Choose a current contributor or ask the room.');
+    }
+    if (wantsReview && (!link || link.kind === 'issues')) return fail('Attach a public commit or pull request.');
     const key = String(session.userId);
-    if (!await reserve(key, 4000)) return fail('Wait four seconds between messages.', 429);
-    const hash = createHash('sha256').update(JSON.stringify([key, channel, parentId, body.toLowerCase(), githubUrl])).digest('hex');
-    if (!await reserve(hash, 60000)) return fail('That message was already sent recently.', 429);
-    const message = await TeamMessage.create({
-      ...mentions, channel, parentId, body, githubUrl, insight: await preview(link),
-      authorUserId: session.userId, authorName: (session.name || session.githubLogin || 'Contributor').slice(0, 120),
-      authorGithubLogin: session.githubLogin || '',
-    });
-    return NextResponse.json({ success: true, data: { _id: message._id } });
+    const requestId = input.clientId;
+    if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(requestId))) return fail('Invalid send ID.');
+    const sendKey = requestId ? key + ':' + requestId : undefined;
+    const receipt = async () => {
+      const existing = await TeamMessage.findOne({ sendKey, authorUserId:session.userId }).select('_id').lean();
+      return existing && NextResponse.json({success:true,data:{_id:existing._id},replayed:true});
+    };
+    if (sendKey) {
+      const replay = await receipt();
+      if (replay) return replay;
+      // Ten independently reserved slots give each sender a rolling ten-second window.
+      let accepted = false;
+      for (let n=0; n<10 && !accepted; n++) accepted = await reserve('send:' + key + ':' + n, 10000);
+      if (!accepted) return fail('Too many messages. Retry in a few seconds.',429);
+    } else {
+      if (!await reserve(key, 4000)) return fail('Wait four seconds between messages.', 429);
+      const hash = createHash('sha256').update(JSON.stringify([key, channel, parentId, body.toLowerCase(), githubUrl])).digest('hex');
+      if (!await reserve(hash, 60000)) return fail('That message was already sent recently.', 429);
+    }
+    let insight;
+    if (link) {
+      const previewResult = await preview(link,wantsReview);
+      if (!previewResult.public && channel === 'reviews') return fail('Public repository access could not be verified. Check the link and retry.', 422);
+      if (wantsReview && !previewResult.verified) return fail('Change unavailable. Check the commit or pull request and retry.',422);
+      insight = previewResult.insight;
+    }
+    try {
+      const message = await TeamMessage.create({
+        ...mentions, channel, parentId, body, githubUrl, insight, sendKey,
+        ...(wantsReview ? { reviewState:'OPEN', reviewerId:reviewer?.userId, reviewerLogin:reviewer?.githubLogin } : {}),
+        authorUserId: session.userId, authorName: (session.name || session.githubLogin || 'Contributor').slice(0, 120),
+        authorGithubLogin: session.githubLogin || '',
+      });
+      return NextResponse.json({ success:true, data:{ _id:message._id } });
+    } catch (error) {
+      if (sendKey && error.code === 11000) {
+        const replay = await receipt();
+        if (replay) return replay;
+      }
+      throw error;
+    }
   } catch (error) {
     return error.status === 403 ? fail('Workspace membership required for this room.', 403) : fail('Chat unavailable. Try again.', 500);
   }

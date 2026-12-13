@@ -7,16 +7,11 @@ import { documentLink } from '@/lib/documentation';
 import { validateDocPath } from '@/lib/docs-path';
 
 import { useEffect, useMemo, useState } from 'react';
-import { EditorContent, useEditor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
+import dynamic from 'next/dynamic';
 import {
-  Bold,
-  Code,
   Download,
   ExternalLink,
   GitPullRequest,
-  Heading2,
-  List,
   Save,
   ShieldCheck,
 } from 'lucide-react';
@@ -26,6 +21,8 @@ import MarkdownViewer from '@/components/MarkdownViewer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+
+const DocsRichText = dynamic(() => import('@/components/DocsRichText'), {ssr:false});
 
 const TEMPLATES = {
   ADR: {
@@ -82,20 +79,7 @@ export default function DocsStationPage() {
   const dirty = Boolean(template) || content !== (data?.draft?.content ?? data?.liveContent ?? '');
   const confirmLeave = () => !saving && !publishing && (!dirty || window.confirm('Discard unsaved changes?'));
   const reload = () => setVersion(n => n + 1);
-  const editor = useEditor({
-    extensions: [StarterKit],
-    immediatelyRender: false,
-    editorProps: { attributes: { class: 'prose prose-invert max-w-none min-h-[380px] p-4 text-sm text-zinc-200 focus:outline-none' } },
-    onUpdate: ({ editor }) => setContent(editor.getText()),
-  });
 
-  useEffect(() => {
-    if (mode === 'richtext' && editor) {
-      editor.commands.setContent('<pre>' + content.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</pre>', { emitUpdate: false });
-    }
-    // Initialize the editor when entering rich text mode, without resetting the caret on input.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, mode]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -274,23 +258,6 @@ export default function DocsStationPage() {
                     </div>
                   </CardHeader>
 
-                  {mode === 'richtext' && editor && (
-                    <div className="flex items-center gap-1 border-b border-white/[0.06] bg-[#101216] px-3 py-1.5">
-                      <Button variant="ghost" size="icon" onClick={() => editor.chain().focus().toggleBold().run()} aria-label="Bold">
-                        <Bold size={13} />
-                      </Button>
-                      <Button variant="ghost" size="icon" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} aria-label="Heading">
-                        <Heading2 size={13} />
-                      </Button>
-                      <Button variant="ghost" size="icon" onClick={() => editor.chain().focus().toggleBulletList().run()} aria-label="Bullet list">
-                        <List size={13} />
-                      </Button>
-                      <Button variant="ghost" size="icon" onClick={() => editor.chain().focus().toggleCodeBlock().run()} aria-label="Code block">
-                        <Code size={13} />
-                      </Button>
-                    </div>
-                  )}
-
                   <div className="min-h-[460px]">
                     {mode === 'viewer' && (
                       <div className="doc-reading px-4">
@@ -318,7 +285,7 @@ export default function DocsStationPage() {
                         onChange={e => setContent(e.target.value)}
                       />
                     )}
-                    {mode === 'richtext' && <EditorContent editor={editor} />}
+                    {mode === 'richtext' && <DocsRichText content={content} setContent={setContent}/>}
                     {mode === 'diff' && (
                       <div className="max-h-[460px] overflow-auto bg-[#0C0D10] p-3 font-mono text-[11px]">
                         {diffRows.map((row, idx) => (

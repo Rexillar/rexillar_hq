@@ -52,8 +52,8 @@ export default function PrivacyPage() {
         <p className="mt-2 text-sm text-zinc-300">
           You may revoke GitHub OAuth or GitHub App access at any time in your GitHub settings. For privacy or data-removal
           requests, contact the Rexillar maintainers via{' '}
-          <a href="https://github.com/Rexillar/rexillar_app" target="_blank" rel="noreferrer" className="text-[#C8F65D] hover:underline">
-            github.com/Rexillar/rexillar_app
+          <a href="https://github.com/Rexillar/rexillar_hq" target="_blank" rel="noreferrer" className="text-[#C8F65D] hover:underline">
+            github.com/Rexillar/rexillar_hq
           </a>.
         </p>
       </section>
