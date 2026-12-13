@@ -20,14 +20,18 @@ export default function AccessSummary() {
   }, [repo, version]);
 
   const labels = { ADMIN:'Owner', MAINTAINER:'Maintainer', CONTRIBUTOR:'Contributor', MENTOR:'Mentor', VIEWER:'Member (viewer)' };
+  const githubMembership = { ACTIVE:'Active organization member', INVITED:'Invitation pending on GitHub',
+    OUTSIDE:'No Rexillar organization membership found', UNKNOWN:'GitHub membership verification unavailable' };
   return <section className="space-y-3 border-y border-white/10 py-5 text-sm text-zinc-300">
     <div className="rx-between"><h2>Rexillar access</h2>
       <button className="rx-link" disabled={!access} onClick={() => retry(v=>v+1)}>Recheck access</button>
     </div>
     {!access ? <p role="status">Checking access…</p> : <>
       {access.status && <p><strong className="text-zinc-100">{access.admitted ? labels[access.role] : access.status === 'REVOKED' ? 'Team access revoked' : 'Public reader'}</strong>
-        {' · '}{access.admitted ? 'Admitted to HQ' : access.status === 'PENDING' ? 'Awaiting team approval' : 'Public repositories only'}</p>}
+        {' · '}{access.admitted ? 'Admitted to HQ' : access.status === 'PENDING' ? 'Awaiting team approval' :
+          access.status === 'MEMBERSHIP_UNVERIFIED' ? 'GitHub membership needs verification' : 'Public repositories only'}</p>}
       {access.status && <p>Public reviews · {access.reviewWrite ? 'Can post and reply' : access.status === 'REVOKED' ? 'Unavailable' : 'Read only'}</p>}
+      {githubMembership[access.githubOrgMembership] && <p>GitHub · {githubMembership[access.githubOrgMembership]}</p>}
       {access.status && !access.admitted && <p>GitHub sign-in gives you public browsing. Ask an HQ owner to check your handle in Community → Members. If this is the wrong account, sign out and switch GitHub accounts.</p>}
       {access.unavailable ? <p role="alert">Verification unavailable. Recheck access when GitHub is reachable.</p> :
         access.admitted && (access.repositories?.length ? <>

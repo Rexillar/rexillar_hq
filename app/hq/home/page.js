@@ -25,6 +25,10 @@ function useResource(path) {
     const controller = new AbortController();
     const reconnect = () => retry(n => n + 1);
     window.addEventListener('online', reconnect);
+    const privateWork = path === '/api/rexillar/my-work';
+    const recheck = () => { if (!document.hidden) reconnect(); };
+    const interval = privateWork ? setInterval(recheck, 30000) : null;
+    if (privateWork) document.addEventListener('visibilitychange', recheck);
     fetch(path, { signal: controller.signal, cache: 'no-store' }).then(async response => {
       if (controller.signal.aborted) return;
       if (response.status === 401) { cache?.clear(); router.replace(signInPath(location.pathname + location.search)); return; }
@@ -36,7 +40,14 @@ function useResource(path) {
       if (!path.includes('/messages')) cache?.set(path, {value:json, expires:Date.now()+15000});
       setResult(json);
     }).catch(() => { if (!controller.signal.aborted) setResult({ failed: true }); });
-    return () => { controller.abort(); window.removeEventListener('online', reconnect); };
+    return () => {
+      controller.abort();
+      window.removeEventListener('online', reconnect);
+      if (privateWork) {
+        clearInterval(interval);
+        document.removeEventListener('visibilitychange', recheck);
+      }
+    };
   }, [path, version, router, cache]);
   return { ...result, retry: () => retry(n => n + 1) };
 }

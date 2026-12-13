@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { createSession, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS } from '@/lib/auth';
 import { exchangeCode, OAUTH_STATE_COOKIE } from '@/lib/github-oauth';
+import { inspectGitHubMembership } from '@/lib/github-membership';
 import User from '@/models/User';
 import OAuthState from '@/models/OAuthState';
 
@@ -24,6 +25,12 @@ export async function GET(request) {
     else { user.primaryGithubId = profile.id; user.githubLogin = profile.login; user.primaryEmail = profile.email; user.displayName = profile.name; user.authProvider = 'github'; }
     user.avatarUrl = profile.avatarUrl;
     user.personalWorkspaceCreatedAt ||= new Date();
+    const membership = await inspectGitHubMembership(profile);
+    if (membership) {
+      user.githubOrgMembership = membership;
+      user.githubOrgMembershipCheckedAt = new Date();
+      if (membership === 'ACTIVE') user.githubOrgActiveAt = user.githubOrgMembershipCheckedAt;
+    }
     await user.save();
     if (state) await OAuthState.deleteOne({ _id: state._id });
     const response = NextResponse.redirect(new URL(workspaceDestination(state?.nextPath), request.url));

@@ -28,29 +28,53 @@ export default function WorkspaceReadBoundary({ children, persistent, publicSect
       setProblem('');
       return;
     }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    let controller;
     let mounted = true;
     // Start independent public work without waiting for the membership round trip.
     publicRepositories().catch(() => {});
-    fetch('/api/hq/access', { cache: 'no-store', signal: controller.signal })
-      .then(async response => {
+    async function check() {
+      if (controller) return;
+      const request = new AbortController();
+      controller = request;
+      const timer = setTimeout(() => request.abort(), 8000);
+      try {
+        const response = await fetch('/api/hq/access', { cache:'no-store', signal:request.signal });
         if (!mounted) return;
         if (response.status === 401) {
+          setMode('loading');
           router.replace(signInPath(location.pathname + location.search));
           return;
         }
         if (!response.ok) throw new Error();
         const { admitted, canManage } = await response.json();
         if (typeof admitted !== 'boolean') throw new Error();
-        if (mounted) setManage(canManage);
-        if (mounted) setMode(admitted ? 'organization' : 'public');
-      })
-      .catch(() => {
-        if (mounted) setProblem('Couldn’t check your access. Check your connection and retry.');
-      })
-      .finally(() => clearTimeout(timer));
-    return () => { mounted = false; clearTimeout(timer); controller.abort(); };
+        if (!mounted || request.signal.aborted) return;
+        setProblem('');
+        setManage(canManage);
+        setMode(admitted ? 'organization' : 'public');
+      } catch {
+        if (mounted) {
+          setMode('loading');
+          setManage(false);
+          setProblem('Couldn’t check your access. Check your connection and retry.');
+        }
+      } finally {
+        clearTimeout(timer);
+        controller = null;
+      }
+    }
+    const visibleCheck = () => { if (!document.hidden) check(); };
+    check();
+    const interval = setInterval(visibleCheck, 30000);
+    document.addEventListener('visibilitychange', visibleCheck);
+    window.addEventListener('focus', visibleCheck);
+    return () => {
+      mounted = false;
+      controller?.abort();
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', visibleCheck);
+      window.removeEventListener('focus', visibleCheck);
+    };
   }, [direct, attempt, router]);
 
   const frame = content => persistent ?

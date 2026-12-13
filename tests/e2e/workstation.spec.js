@@ -426,6 +426,32 @@ test('pending contributor can explore public Git and switch to personal work', a
   await expect(page).toHaveURL(/\/personal$/);
 });
 
+test('two open HQ tabs remove private projects after a revocation check', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name:'ops_session', value:await createTestSessionCookie(), url:baseURL }]);
+  const second = await context.newPage();
+  let admitted = true;
+  for (const tab of [page,second]) {
+    await tab.clock.install();
+    await mockAuthenticatedWorkspace(tab);
+    await tab.route('**/api/hq/access', route => route.fulfill({
+      json:{ admitted, canManage:admitted, status:admitted ? 'ADMITTED' : 'REVOKED' },
+    }));
+    await tab.route('**/api/hq/projects', route => route.fulfill({ json:{
+      success:true, data:[{ _id:'507f1f77bcf86cd799439012', name:'Private rollout', identifier:'PLAN', repositoryNames:[] }],
+      member:{ role:'ADMIN' },
+    } }));
+  }
+  await Promise.all([page.goto('/hq/projects'), second.goto('/hq/projects')]);
+  for (const tab of [page,second]) await expect(tab.getByText('Private rollout', {exact:true})).toBeVisible();
+  admitted = false;
+  for (const tab of [page,second]) {
+    await tab.bringToFront();
+    await tab.clock.fastForward(30000);
+    await expect(tab.getByRole('link',{name:'Check team access'})).toBeVisible();
+    await expect(tab.getByText('Private rollout',{exact:true})).toHaveCount(0);
+  }
+});
+
 test('command palette opens a filtered message in its exact thread at 360 px', async ({ page, context }) => {
   const thread = '507f1f77bcf86cd799439001';
   const reply = '507f1f77bcf86cd799439002';
