@@ -63,6 +63,22 @@ it('shares the ten-slot send limit with clients that omit a send ID', async () =
   expect(Throttle.findOneAndUpdate.mock.calls.map(([filter]) => filter._id))
     .toEqual(Array.from({ length: 10 }, (_, n) => 'send:u1:' + n));
 });
+it('allows only ten concurrent sends across clients with and without a send ID', async () => {
+  const slots = new Set();
+  Throttle.findOneAndUpdate.mockImplementation(async ({ _id }) => {
+    if (slots.has(_id)) throw { code: 11000 };
+    slots.add(_id);
+    return {};
+  });
+  Message.findOne.mockReturnValue({ select: () => ({ lean: async () => null }) });
+  const responses = await Promise.all(Array.from({ length: 14 }, (_, index) => post({
+    body: 'Concurrent message ' + index,
+    ...(index % 2 === 0 ? { clientId: 'device-message-id-' + index } : {}),
+  })));
+  expect(responses.filter(response => response.status === 200)).toHaveLength(10);
+  expect(responses.filter(response => response.status === 429)).toHaveLength(4);
+  expect(Message.create).toHaveBeenCalledTimes(10);
+});
 it('refreshes the root feed without GitHub calls or replies', async () => {
   Message.find.mockReturnValue({ select: () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }) });
   expect((await GET({ url: 'https://hq.test/api/rexillar/messages?channel=reviews' })).status).toBe(200);
