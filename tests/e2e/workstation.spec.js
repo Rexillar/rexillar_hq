@@ -782,3 +782,33 @@ test('Home shows GitHub connection advice instead of an empty review queue',asyn
   await expect(page.getByRole('link',{name:'Check account'})).toHaveAttribute('href','/account');
   await expect(page.getByText(/caught up|No pending GitHub reviews/i)).toHaveCount(0);
 });
+
+test('Inbox updates read state across tabs and rechecks access after an item is removed', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name:'ops_session', value:await createTestSessionCookie(), url:baseURL }]);
+  const item = {
+    id:'message-shared', title:'Review the rollout', detail:'Alex', updated:'2026-12-13T15:00:00.000Z',
+    kind:'Mentions', kinds:['Mentions','Replies'], status:'unread', href:'/hq/room/reviews?thread=' + 'a'.repeat(24),
+  };
+  let authorized = true;
+  const second = await context.newPage();
+  await Promise.all([mockAuthenticatedWorkspace(page), mockAuthenticatedWorkspace(second)]);
+  const handleInbox = route => {
+    if (route.request().method() === 'PATCH') {
+      if (!authorized) return route.fulfill({ status:404, json:{success:false} });
+      const input = route.request().postDataJSON();
+      expect(input.updated).toBe(item.updated);
+      item.status = input.status;
+    }
+    return route.fulfill({ json:{ success:true, data:authorized ? [item] : [] } });
+  };
+  await Promise.all([page.route('**/api/rexillar/inbox**', handleInbox), second.route('**/api/rexillar/inbox**', handleInbox)]);
+  await Promise.all([page.goto('/hq/home?view=inbox'), second.goto('/hq/home?view=inbox')]);
+  await Promise.all([expect(page.getByText('1 unread')).toBeVisible(), expect(second.getByText('1 unread')).toBeVisible()]);
+  await page.getByRole('button',{ name:'Mark read', exact:true }).click();
+  await expect(second.getByText('0 unread')).toBeVisible();
+  await second.getByRole('button',{ name:'Replies', exact:true }).click();
+  await expect(second.getByText(item.title)).toBeVisible();
+  authorized = false;
+  await second.getByRole('button',{ name:'Mark unread', exact:true }).click();
+  await expect(second.getByText(item.title)).toHaveCount(0);
+});

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { Check, Mail, MailOpen } from 'lucide-react';
@@ -11,11 +11,12 @@ export default function Inbox({compact=false}) {
   const [filter,setFilter] = useState('All');
   const [error,setError] = useState('');
   const [refresh,setRefresh] = useState(0);
-  const [pending,setPending] = useState(false);
+  const pending = useRef(new Set());
+  const [saving,setSaving] = useState([]);
   useEffect(() => {
     let current;
-    const load = async () => {
-      if (document.hidden) return;
+    const load = async (force = false) => {
+      if (!force && document.hidden) return;
       current?.abort();
       const c = new AbortController();
       current = c;
@@ -30,21 +31,25 @@ export default function Inbox({compact=false}) {
         if (!c.signal.aborted) { setItems(null); setError('Inbox unavailable.'); }
       }
     };
-    load();
-    const tick = setInterval(load,30000);
+    load(true);
+    const tick = setInterval(() => load(),30000);
     const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('rexillar:inbox') : null;
-    channel?.addEventListener('message', load);
-    window.addEventListener('focus',load);
-    document.addEventListener('visibilitychange',load);
-    return () => {clearInterval(tick); current?.abort(); channel?.close(); window.removeEventListener('focus',load); document.removeEventListener('visibilitychange',load);};
+    const sync = () => load(true);
+    const catchUp = () => load();
+    channel?.addEventListener('message', sync);
+    window.addEventListener('focus',catchUp);
+    document.addEventListener('visibilitychange',catchUp);
+    return () => {clearInterval(tick); current?.abort(); channel?.close(); window.removeEventListener('focus',catchUp); document.removeEventListener('visibilitychange',catchUp);};
   },[compact,refresh]);
 
-  async function mark(id,status) {
-    if (pending) return;
-    setPending(true);
+  async function mark(item,status) {
+    const { id, updated } = item;
+    if (pending.current.has(id)) return;
+    pending.current.add(id);
+    setSaving([...pending.current]);
     setItems(old=>old?.map(item=>item.id===id ? {...item,status}:item));
     try {
-      const res=await fetch('/api/rexillar/inbox',{method:'PATCH',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({id,status})});
+      const res=await fetch('/api/rexillar/inbox',{method:'PATCH',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({id,status,updated})});
       if (!res.ok) throw new Error();
       if (typeof BroadcastChannel === 'function') {
         const channel = new BroadcastChannel('rexillar:inbox');
@@ -54,10 +59,10 @@ export default function Inbox({compact=false}) {
         setRefresh(n=>n+1);
       }
     } catch { toast.error('Could not update Inbox.'); setRefresh(n=>n+1); }
-    finally { setPending(false); }
+    finally { pending.current.delete(id); setSaving([...pending.current]); }
   }
   const visible=(items||[]).filter(item=>filter==='Done' ? item.status==='done' :
-    item.status!=='done' && (filter==='All'||filter===item.kind));
+    item.status!=='done' && (filter==='All'||(item.kinds || [item.kind]).includes(filter)));
   const unread=visible.filter(i=>i.status==='unread');
   if (compact && !unread.length) return null;
   const rows=compact ? unread.slice(0,3) : visible;
@@ -71,14 +76,14 @@ export default function Inbox({compact=false}) {
     {!items && !error && <LoadingRows label="Loading Inbox"/>}
     {items && !rows.length && !error && <p className="rx-muted">Nothing here yet. <Link className="rx-link" href="/hq/room/reviews">Read discussions</Link></p>}
     {rows.map(item=><div key={item.id} className="flex min-w-0 items-center gap-1">
-      <Link className="rx-row min-w-0 flex-1" href={item.href} prefetch={false} onClick={()=>{if(item.status==='unread') mark(item.id,'read');}}>
+      <Link className="rx-row min-w-0 flex-1" href={item.href} prefetch={false} onClick={()=>{if(item.status==='unread') mark(item,'read');}}>
         <span className="min-w-0"><strong className="block truncate">{item.title}</strong>
           <small>{item.status==='unread' && <b className="text-lime-300">New · </b>}{item.kind} · {item.detail}</small>
         </span>
       </Link>
       {!compact && <>
-        <button className="p-3 text-zinc-300" disabled={pending} aria-label={item.status==='unread'?'Mark read':'Mark unread'} onClick={()=>mark(item.id,item.status==='unread'?'read':'unread')}>{item.status==='unread'?<MailOpen size={16}/>:<Mail size={16}/>}</button>
-        {item.status!=='done' && <button className="p-3 text-zinc-300" disabled={pending} aria-label="Mark done" onClick={()=>mark(item.id,'done')}><Check size={16}/></button>}
+        <button className="p-3 text-zinc-300" disabled={saving.includes(item.id)} aria-label={item.status==='unread'?'Mark read':'Mark unread'} onClick={()=>mark(item,item.status==='unread'?'read':'unread')}>{item.status==='unread'?<MailOpen size={16}/>:<Mail size={16}/>}</button>
+        {item.status!=='done' && <button className="p-3 text-zinc-300" disabled={saving.includes(item.id)} aria-label="Mark done" onClick={()=>mark(item,'done')}><Check size={16}/></button>}
       </>}
     </div>)}
   </section>;

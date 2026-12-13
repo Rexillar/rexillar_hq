@@ -16,6 +16,8 @@ const TeamMessageSchema = new mongoose.Schema({
   // The removal record is stored atomically with the redaction.
   removedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', select: false },
   hiddenFor: { type: [String], default: undefined, select: false },
+  followedBy: { type: [String], default: undefined, select: false },
+  unfollowedBy: { type: [String], default: undefined, select: false },
   reactions: {
     type: [{ emoji: { type: String, trim: true, maxlength: 16 }, userIds: { type: [String], default: [] } }],
     default: undefined,

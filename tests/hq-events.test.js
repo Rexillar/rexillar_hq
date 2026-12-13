@@ -81,6 +81,20 @@ it('links admitted members to room mentions and excludes the maintainers room', 
   expect(Message.find.mock.calls[0][0].channel.$in).not.toContain('maintainers');
   expect(response.data[0]).toMatchObject({ kind:'Mentions', href:'/hq/room/welcome?thread=welcome' });
 });
+it('keeps overlapping mentions and followed replies in one item and rejects stale read requests', async () => {
+  inboxFixture('ADMITTED', [{
+    _id:'reply', parentId:'root', authorUserId:'other', body:'A reply', channel:'welcome',
+    mentionRecipients:['u1'], updatedAt:'2026-12-13T15:00:00.000Z',
+  }]);
+  Message.distinct.mockResolvedValueOnce([]).mockResolvedValue(['root']);
+  const response = await (await GET(request)).json();
+  expect(response.data).toHaveLength(1);
+  expect(response.data[0]).toMatchObject({ kind:'Mentions', kinds:['Mentions','Replies'] });
+  expect(Message.distinct.mock.calls[1][1].unfollowedBy).toEqual({ $ne:'u1' });
+  const stale = await PATCH({ json:async()=>({ id:'message-reply', status:'read', updated:'2026-12-13T14:00:00.000Z' }) });
+  expect(stale.status).toBe(409);
+  expect(State.updateOne).not.toHaveBeenCalled();
+});
 it('revokes removed organization members idempotently via webhook',async()=>{
   Member.updateMany.mockResolvedValueOnce({modifiedCount:1});
   const res = await POST(new Request('https://example.test/webhook',{method:'POST',headers:{

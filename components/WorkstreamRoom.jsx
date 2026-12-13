@@ -54,6 +54,33 @@ function Reactions({ row, actions }) {
   </div>;
 }
 
+function FollowThread({ row, room, refresh }) {
+  const [pending, setPending] = useState(false);
+  const [following, setFollowing] = useState(null);
+  const active = following?.source === row ? following.value : Boolean(row.following);
+
+  async function toggle() {
+    setPending(true);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: row._id, channel: room, following: !active }),
+      });
+      if (!response.ok) throw new Error();
+      setFollowing({ source: row, value: !active });
+      refresh();
+    } catch {
+      toast.error('Could not update thread following.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <button type="button" className="rx-link min-h-9" aria-pressed={active} disabled={pending} onClick={toggle}>
+    Follow thread
+  </button>;
+}
+
 function Message({ row, open, grouped, actions }) {
   const link = reviewLink(row.githubUrl);
   const insight = row.insight;
@@ -100,6 +127,7 @@ function Message({ row, open, grouped, actions }) {
           }}>{row.reviewState==='OPEN'?'Resolve review':'Reopen review'}</button>}
         </div>}
         <Reactions row={row} actions={actions}/>
+        {actions.closeThread && !row.deletedAt && <FollowThread row={row} room={actions.room} refresh={actions.refresh}/>}
         {open && <button onClick={() => open(row)} className="rx-replies">
           <MessageSquare size={15}/>{row.replies ? row.replies + (row.replies === 1 ? ' reply' : ' replies') : 'Discuss'}<ChevronRight size={14}/>
         </button>}

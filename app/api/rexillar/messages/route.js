@@ -79,10 +79,12 @@ function present(row, user, permission) {
   row.canEdit = !row.deletedAt && permission.writable && mine;
   row.canRemove = !row.deletedAt && Boolean(row.canEdit || permission.moderate);
   row.mentioned = Boolean(row.mentionRecipients?.includes(user));
+  if (row.followedBy?.includes(user)) row.following = true;
+  if (row.unfollowedBy?.includes(user)) row.following = false;
   const reactions = presentReactions(row.reactions, user);
   if (reactions) row.reactions = reactions;
   else delete row.reactions;
-  for (const key of ['mentionRecipients','authorUserId','hiddenFor','removedBy']) delete row[key];
+  for (const key of ['mentionRecipients','authorUserId','hiddenFor','removedBy','followedBy','unfollowedBy']) delete row[key];
   return row;
 }
 
@@ -158,7 +160,7 @@ async function handle(request, method) {
       return NextResponse.json({success:true, logins:[...new Set(logins)].sort(), mentors, reviewers:members.filter(m=>m.role !== 'VIEWER').map(m=>m.githubLogin).sort()}, {headers:{'Cache-Control':'private, no-store'}});
     }
     if (!posting) {
-      const parent = root ? await TeamMessage.findOne(root).select('+mentionRecipients').lean() : null;
+      const parent = root ? await TeamMessage.findOne(root).select('+mentionRecipients +followedBy +unfollowedBy').lean() : null;
       if (root && !parent) return fail('Thread not found.',404);
       if (input.before && !/^[a-f0-9]{24}$/i.test(input.before)) return fail('Invalid cursor.');
       let target;
@@ -182,7 +184,19 @@ async function handle(request, method) {
           row.mentionedInThread = Boolean(thread?.tagged);
         }
       }
+      if (parent && !parent.deletedAt && !parent.followedBy?.includes(user) && !parent.unfollowedBy?.includes(user)) {
+        parent.following = String(parent.authorUserId) === user || Boolean(await TeamMessage.exists({ ...visible, parentId, authorUserId:session.userId, deletedAt:null }));
+      }
       return NextResponse.json({ success: true, target, stream:true, account:session.githubLogin || user, more:rows.length === limit, writable: permission.writable, canMention, parent: parent && present(parent,user,permission), data: rows.reverse() });
+    }
+    if (method === 'PATCH' && input.following !== undefined) {
+      if (parentId || typeof input.following !== 'boolean') return fail('Choose a thread to follow.');
+      const add = input.following ? 'followedBy' : 'unfollowedBy';
+      const remove = input.following ? 'unfollowedBy' : 'followedBy';
+      const thread = await TeamMessage.findOneAndUpdate({ ...target, deletedAt:null }, {
+        $addToSet:{ [add]:user }, $pull:{ [remove]:user },
+      }, { timestamps:false });
+      return thread ? NextResponse.json({ success:true, following:input.following }) : fail('Thread unavailable.',404);
     }
     if (!permission.writable) return fail('Viewers have read-only access.', 403);
     if (method === 'PATCH' && input.reviewState !== undefined) {

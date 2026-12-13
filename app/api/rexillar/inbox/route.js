@@ -16,11 +16,15 @@ const fail = (error,status) => NextResponse.json({success:false,error},{status})
 
 async function discussions(user, policy) {
   const scope = { channel:{ $in:readableWorkspaceRooms(policy) }, deletedAt:null, hiddenFor:{ $ne:user } };
-  const own = await TeamMessage.distinct('_id', { ...scope, authorUserId:user, parentId:null });
   const involved = await TeamMessage.distinct('parentId', { ...scope, authorUserId:user, parentId:{ $ne:null } });
-  const conditions = [{ parentId:{ $in:[...own,...involved] }, authorUserId:{ $ne:user } }];
+  const followed = await TeamMessage.distinct('_id', {
+    ...scope, parentId:null, unfollowedBy:{ $ne:user },
+    $or:[{ followedBy:user }, { authorUserId:user }, { _id:{ $in:involved } }],
+  });
+  const conditions = [{ parentId:{ $in:followed }, authorUserId:{ $ne:user } }];
   if (policy.admitted) conditions.push({mentionRecipients:user}, {channel:'reviews',reviewerId:user,reviewState:'OPEN'});
   const rows = await TeamMessage.find({ ...scope, $or:conditions }).select('+mentionRecipients').sort({ _id:-1 }).limit(200).lean();
+  const followedIds = new Set(followed.map(String));
   const roots = new Set((await TeamMessage.distinct('_id', {
     ...scope, parentId:null, _id:{ $in:rows.map(r=>r.parentId).filter(Boolean) },
   })).map(String));
@@ -30,7 +34,12 @@ async function discussions(user, policy) {
     const assigned = policy.admitted && String(row.reviewerId) === user && row.reviewState === 'OPEN';
     if (row.reviewState === 'RESOLVED') continue;
     const tagged = policy.admitted && row.mentionRecipients?.includes(user);
-    items.push({ id:'message-' + row._id, kind:assigned ? 'Reviews' : tagged ? 'Mentions' : 'Replies',
+    const kinds = [];
+    if (assigned) kinds.push('Reviews');
+    if (tagged) kinds.push('Mentions');
+    if (followedIds.has(String(row.parentId)) && String(row.authorUserId)!==user) kinds.push('Replies');
+    if (!kinds.length) continue;
+    items.push({ id:'message-' + row._id, kind:kinds[0], kinds,
       title:row.body.slice(0,160), detail:row.authorName, updated:row.updatedAt || row.createdAt,
       href:workspaceRoomPath(row.channel || 'reviews') + '?thread=' + (row.parentId || row._id) + (row.parentId ? '&reply=' + row._id : '') });
   }
@@ -73,14 +82,26 @@ async function inbox(request, changing) {
   ]);
   const items = [...messages,...work].sort((a,b)=>new Date(b.updated)-new Date(a.updated));
   if (changing) {
-    if (!items.some(item=>item.id===input.id)) return fail('Item no longer available.',404);
-    await InboxState.updateOne({_id:user+':'+input.id},{$set:{userId:user,item:input.id,status:input.status}},{upsert:true});
+    const item = items.find(item=>item.id===input.id);
+    if (!item) return fail('Item no longer available.',404);
+    if (input.updated !== undefined && new Date(input.updated).getTime() !== new Date(item.updated).getTime()) {
+      return fail('Item changed. Refresh Inbox and try again.',409);
+    }
+    const sourceUpdatedAt = item.updated && new Date(item.updated);
+    await InboxState.updateOne({_id:user+':'+input.id},{$set:{
+      userId:user,item:input.id,status:input.status,
+      ...(sourceUpdatedAt && Number.isFinite(sourceUpdatedAt.getTime()) ? { sourceUpdatedAt } : {}),
+    }},{upsert:true});
     return NextResponse.json({success:true});
   }
   const byItem = new Map(states.map(s=>[s.item,s]));
   for (const item of items) {
     const state = byItem.get(item.id);
-    item.status = state && new Date(state.updatedAt) >= new Date(item.updated) ? state.status : 'unread';
+    const current = new Date(item.updated).getTime();
+    const acknowledged = state?.sourceUpdatedAt
+      ? new Date(state.sourceUpdatedAt).getTime() === current
+      : state && new Date(state.updatedAt).getTime() >= current;
+    item.status = acknowledged ? state.status : 'unread';
   }
   return NextResponse.json({success:true,data:items,partial},{headers:{'Cache-Control':'private, no-store'}});
 }
