@@ -31,6 +31,9 @@ function healthTone(health) {
 }
 
 export default function ProjectWorkstation({ projectId }) {
+  const [canClaim, setCanClaim] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  const [claimError, setClaimError] = useState('');
   const [project, setProject] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -42,6 +45,7 @@ export default function ProjectWorkstation({ projectId }) {
       const result = await response.json();
       if (!result.success) throw new Error(result.error || 'Could not load project.');
       setProject(result.data);
+      setCanClaim(Boolean(result.canClaim));
       setError('');
     } catch (reason) {
       setError(reason.message || 'Could not load project.');
@@ -51,6 +55,25 @@ export default function ProjectWorkstation({ projectId }) {
   }, [projectId]);
 
   useEffect(() => { load(); }, [load]);
+
+  async function claim() {
+    setClaiming(true);
+    setClaimError('');
+    try {
+      const response = await fetch('/api/hq/projects/' + projectId, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assignToMe: true }),
+      });
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error);
+      setProject(result.data);
+      setCanClaim(false);
+    } catch (reason) {
+      setClaimError(reason.message || 'Could not assign this project.');
+    } finally {
+      setClaiming(false);
+    }
+  }
 
   return (
     <AppShell>
@@ -115,6 +138,10 @@ export default function ProjectWorkstation({ projectId }) {
                 <p className="mt-2 font-mono text-sm font-semibold text-zinc-100">
                   {project.ownerGithubLogin ? `@${project.ownerGithubLogin}` : 'Unassigned'}
                 </p>
+                {canClaim && <Button size="sm" variant="secondary" disabled={claiming} onClick={claim}>
+                  {claiming ? 'Assigning…' : 'Assign to me'}
+                </Button>}
+                {claimError && <p role="alert" className="text-sm">{claimError}</p>}
               </Card>
               <Card className="p-4">
                 <span className="text-xs text-zinc-400">Target Date</span>

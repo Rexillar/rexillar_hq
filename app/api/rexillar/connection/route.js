@@ -13,8 +13,7 @@ export async function GET(request) {
     await dbConnect();
     const member = await memberFor(session);
     const integration = await WorkspaceIntegration.findOne({ key: 'rexillar-github' }).lean();
-    const requestedOrg = new URL(request.url).searchParams.get('org')?.trim();
-    const organization = requestedOrg || integration?.organization || await getActiveOrg();
+    const organization = await getActiveOrg();
     const canManage = ['ADMIN', 'MAINTAINER'].includes(member.role);
     const tokenConfigured = Boolean(await getGitHubAuthToken());
 
@@ -37,7 +36,7 @@ export async function GET(request) {
         canManage,
         role: member.role,
         repositories,
-        selectedRepositories: (!requestedOrg || requestedOrg === integration?.organization) ? (integration?.selectedRepositories || []) : [],
+        selectedRepositories: (organization === integration?.organization) ? (integration?.selectedRepositories || []) : [],
         installUrl: process.env.REXILLAR_GITHUB_APP_INSTALL_URL || '',
         repositoryError,
       },
@@ -54,8 +53,8 @@ export async function PUT(request) {
     await dbConnect();
     await requireMaintainer(session);
     const body = await request.json();
-    const organization = String(body.organization || await getActiveOrg()).trim().replace(/[^a-zA-Z0-9-]/g, '');
-    if (!organization) throw new Error('Provide a valid GitHub organization or username.');
+    const organization = await getActiveOrg();
+    if (body.organization && body.organization !== organization) return NextResponse.json({ success: false, error: 'Only Rexillar is supported.' }, { status: 400 });
 
     const repositories = body.repositories;
     if (!Array.isArray(repositories) || repositories.some(value => typeof value !== 'string' || !value.trim())) {

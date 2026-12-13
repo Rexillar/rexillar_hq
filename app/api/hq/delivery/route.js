@@ -1,7 +1,7 @@
-import { requireReadableRepository } from '@/lib/repository-reads';
+import { resolveReadTarget } from '@/lib/repository-reads';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
-import { getActiveOrg, getDefaultRepo, github, memberFor } from '@/lib/rexillar';
+import { getActiveOrg, github, memberFor } from '@/lib/rexillar';
 import { requireSession } from '@/lib/require-session';
 
 export const runtime = 'nodejs';
@@ -15,9 +15,7 @@ export async function GET(request) {
     await memberFor(session);
 
     const activeOrg = await getActiveOrg();
-    const repo = (new URL(request.url).searchParams.get('repo') || '').replace(/[^a-zA-Z0-9_.-]/g, '') || await getDefaultRepo(activeOrg);
-
-    const allowed = await requireReadableRepository(session, activeOrg, repo);
+    const { repo, allowed } = await resolveReadTarget(session, activeOrg, (new URL(request.url).searchParams.get('repo') || '').replace(/[^a-zA-Z0-9_.-]/g, ''));
     const [orgRepos, runsRes, releasesRes] = await Promise.all([
       allowed.map(name => ({ name })),
       github(`/repos/${encodeURIComponent(activeOrg)}/${encodeURIComponent(repo)}/actions/runs?per_page=20`).catch(() => ({ workflow_runs: [] })),

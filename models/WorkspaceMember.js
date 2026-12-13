@@ -10,6 +10,7 @@ const WorkspaceMemberSchema = new mongoose.Schema({
     index: true,
   },
   githubLogin: { type: String, default: '', trim: true, lowercase: true },
+  isMentor: { type: Boolean, default: false },
   optedInSkills: { type: [String], default: [] },
   availability: { type: String, default: '' },
   admittedAt: { type: Date, default: null },

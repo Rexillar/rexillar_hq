@@ -8,7 +8,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 
-const ROLES = ['ADMIN', 'MAINTAINER', 'MENTOR', 'CONTRIBUTOR', 'VIEWER'];
+const roleLabels = { VIEWER: 'Member (viewer)', CONTRIBUTOR: 'Contributor', MAINTAINER: 'Maintainer', ADMIN: 'Owner' };
+const ROLES = Object.keys(roleLabels);
 
 function admissionTone(status) {
   if (status === 'ADMITTED') return 'success';
@@ -71,7 +72,7 @@ export default function MembersPage() {
             </p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-100">Members</h1>
             <p className="mt-1 text-sm text-zinc-400">
-              Explicit workspace admission, RBAC roles, GitHub identities, and active workload.
+              Members can read. Contributors can discuss reviews. Maintainers can sync work. Owners manage access. Private repositories also require GitHub permission.
             </p>
           </div>
           <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
@@ -105,6 +106,13 @@ export default function MembersPage() {
                     <div className="mt-0.5 truncate text-xs text-zinc-500">
                       {member.skills.length ? member.skills.join(', ') : 'No skills listed'}
                     </div>
+                    {member.admissionStatus === 'ADMITTED' && member.githubLogin && (isAdmin ?
+                      <label className="mt-2 flex items-center gap-2 text-xs text-zinc-300">
+                        <input type="checkbox" checked={Boolean(member.isMentor)}
+                          aria-label={`Mentor for @${member.githubLogin}`}
+                          onChange={e => updateMember(member._id, {isMentor:e.target.checked}, 'Mentor tag updated')} />
+                        Mentor · @mentor
+                      </label> : member.isMentor && <span className="text-xs text-lime-300">Mentor</span>)}
                   </div>
                   <div className="md:col-span-2">
                     <Badge tone={admissionTone(member.admissionStatus)}>{member.admissionStatus}</Badge>
@@ -115,12 +123,13 @@ export default function MembersPage() {
                         aria-label={`Role for ${member.githubLogin || member._id}`}
                         className="h-8 rounded-md border border-white/[0.1] bg-[#0C0D10] px-2 text-xs text-zinc-100"
                         value={member.role}
-                        onChange={e => updateMember(member._id, { role: e.target.value }, `Role updated to ${e.target.value}`)}
+                        onChange={e => updateMember(member._id, { role: e.target.value }, `Role updated to ${roleLabels[e.target.value] || e.target.value}`)}
                       >
-                        {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
+                        {member.role === 'MENTOR' && <option value="MENTOR">Mentor (legacy)</option>}
+                        {ROLES.map(r => <option key={r} value={r}>{roleLabels[r]}</option>)}
                       </select>
                     ) : (
-                      <Badge tone="neutral">{member.role}</Badge>
+                      <Badge tone="neutral">{roleLabels[member.role] || member.role}</Badge>
                     )}
                   </div>
                   <div className="text-xs text-zinc-400 md:col-span-2">

@@ -23,6 +23,7 @@ export default function ProjectPortfolio() {
   const [repositories, setRepositories] = useState([]);
   const [role, setRole] = useState('');
   const [loading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -36,11 +37,13 @@ export default function ProjectPortfolio() {
       const response = await fetch('/api/hq/projects', { credentials: 'include' });
       const result = await response.json();
       if (!result.success) throw new Error(result.error || 'Could not load projects.');
+      setUnavailable(Boolean(result.repositoryCheckUnavailable));
       setProjects(result.data || []);
       setRepositories(result.repositories || []);
       setRole(result.member?.role || '');
       setError('');
     } catch (reason) {
+      setProjects([]); setRepositories([]); setRole(''); setUnavailable(false);
       setError(reason.message || 'Could not load projects.');
     } finally {
       setLoading(false);
@@ -108,6 +111,9 @@ export default function ProjectPortfolio() {
           </div>
         </header>
 
+        {unavailable && <p role="status" className="text-sm text-zinc-300">
+          GitHub is unavailable. Repository-linked projects are hidden until access can be checked. Refresh to try again.
+        </p>}
         {error && (
           <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-300">
             {error}
@@ -121,7 +127,7 @@ export default function ProjectPortfolio() {
           </div>
         )}
 
-        {!loading && !error && !projects.length && (
+        {!loading && !error && !unavailable && !projects.length && (
           <Card className="max-w-xl p-6">
             <h2 className="text-base font-semibold text-zinc-100">No organization projects yet</h2>
             <p className="mt-1.5 text-sm text-zinc-400">
@@ -210,7 +216,7 @@ export default function ProjectPortfolio() {
                               maxLength={120}
                               value={form.name}
                               onChange={event => setForm(current => ({ ...current, name: event.target.value }))}
-                              placeholder="Rexillar HQ"
+                              placeholder="REXILLAR HQ"
                             />
                           </label>
                           <label>

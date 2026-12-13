@@ -1,4 +1,4 @@
-import { requireReadableRepository } from '@/lib/repository-reads';
+import { resolveReadTarget } from '@/lib/repository-reads';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { validateDocPath } from '@/lib/docs-path';
@@ -19,8 +19,7 @@ export async function GET(request) {
 
     const activeOrg = await getActiveOrg();
     const params = new URL(request.url).searchParams;
-    const repo = (params.get('repo') || '').replace(/[^a-zA-Z0-9_.-]/g, '') || await getDefaultRepo(activeOrg);
-    const allowed = await requireReadableRepository(session, activeOrg, repo);
+    const { repo, allowed } = await resolveReadTarget(session, activeOrg, (params.get('repo') || '').replace(/[^a-zA-Z0-9_.-]/g, ''));
     const requestedPath = validateDocPath(params.get('path') || 'README.md') || 'README.md';
 
     const [orgRepos, treeRes, fileRes, drafts, audits, token] = await Promise.all([

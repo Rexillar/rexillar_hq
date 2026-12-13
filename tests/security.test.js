@@ -212,19 +212,8 @@ describe('P0 Security: Role Boundaries & Org Context Isolation', () => {
     expect(admin.role).toBe('ADMIN');
   });
 
-  it('resolves active org from workspace integration config before fallback', async () => {
-    mockIntegrationFindOne.mockReturnValueOnce({
-      select: vi.fn().mockReturnValueOnce({
-        lean: vi.fn().mockResolvedValueOnce({ organization: 'CustomOrg' }),
-      }),
-    });
-    expect(await getActiveOrg()).toBe('CustomOrg');
-
-    mockIntegrationFindOne.mockReturnValueOnce({
-      select: vi.fn().mockReturnValueOnce({
-        lean: vi.fn().mockResolvedValueOnce(null),
-      }),
-    });
+  it('pins the workspace to Rexillar despite a custom integration', async () => {
+    mockIntegrationFindOne.mockReturnValueOnce({ organization: 'CustomOrg' });
     expect(await getActiveOrg()).toBe('Rexillar');
   });
 });

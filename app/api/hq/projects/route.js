@@ -1,4 +1,4 @@
-import { readableRepositories } from '@/lib/repository-reads';
+import { projectScope } from '@/lib/project-reads';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { fetchOrgRepos, memberFor, requireMaintainer, REXILLAR_ORG } from '@/lib/rexillar';
@@ -66,17 +66,18 @@ export async function GET(request) {
       projects = await OrganizationProject.find(filter).sort({ updatedAt: -1 }).lean();
     }
 
-    const repositories = await readableRepositories(session, REXILLAR_ORG);
+    const { repositories, unavailable } = await projectScope(session, REXILLAR_ORG);
     projects = projects.filter(project => (project.repositoryNames || []).every(name => repositories.includes(name)));
 
     return NextResponse.json({
       success: true,
       data: projects,
+      repositoryCheckUnavailable: unavailable,
       repositories,
       member: { role: member.role, githubLogin: member.githubLogin },
     });
   } catch (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: error.message }, { status: error.status || 500 });
   }
 }
 
@@ -98,7 +99,7 @@ export async function POST(request) {
       return NextResponse.json({ success: false, error: 'Provide a project identifier using letters, numbers, hyphens, or underscores.' }, { status: 400 });
     }
 
-    const allowedRepositories = new Set(await readableRepositories(session, REXILLAR_ORG));
+    const allowedRepositories = new Set((await projectScope(session, REXILLAR_ORG)).repositories);
 
     const repositoryNames = Array.isArray(body.repositoryNames)
       ? [...new Set(body.repositoryNames.map(value => String(value).trim()).filter(Boolean))]

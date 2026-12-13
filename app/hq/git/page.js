@@ -1,5 +1,7 @@
 'use client';
 
+import useWorkspaceRepo from '@/lib/use-workspace-repo';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { m } from 'motion/react';
 import { ExternalLink, FileCode2, FolderTree, GitBranch, GitCommitHorizontal, RefreshCw, Shield, Tag } from 'lucide-react';
@@ -9,68 +11,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
-const LANE_COLORS = ['#818CF8', '#38BDF8', '#C8F65D', '#34D399', '#F472B6', '#FBBF24'];
-const ROW_H = 52;
-const LANE_W = 18;
-
-function computeDag(commits) {
-  const activeLanes = [];
-  const rowBySha = new Map(commits.map((c, idx) => [c.sha, idx]));
-
-  const nodes = commits.map((commit, row) => {
-    let lane = activeLanes.indexOf(commit.sha);
-    if (lane === -1) {
-      const empty = activeLanes.indexOf(null);
-      if (empty !== -1) {
-        lane = empty;
-        activeLanes[lane] = commit.sha;
-      } else {
-        lane = activeLanes.length;
-        activeLanes.push(commit.sha);
-      }
-    }
-
-    const primaryParent = commit.parents[0] || null;
-    activeLanes[lane] = primaryParent;
-
-    for (let i = 1; i < commit.parents.length; i++) {
-      const parentSha = commit.parents[i];
-      if (!activeLanes.includes(parentSha)) {
-        const empty = activeLanes.indexOf(null);
-        if (empty !== -1) activeLanes[empty] = parentSha;
-        else activeLanes.push(parentSha);
-      }
-    }
-
-    return { ...commit, row, lane };
-  });
-
-  const laneBySha = new Map(nodes.map(n => [n.sha, n.lane]));
-  const edges = [];
-  for (const node of nodes) {
-    for (const pSha of node.parents) {
-      const pRow = rowBySha.get(pSha);
-      const pLane = laneBySha.get(pSha);
-      if (pRow !== undefined && pLane !== undefined) {
-        edges.push({
-          id: `${node.sha}-${pSha}`,
-          x1: 14 + node.lane * LANE_W,
-          y1: node.row * ROW_H + ROW_H / 2,
-          x2: 14 + pLane * LANE_W,
-          y2: pRow * ROW_H + ROW_H / 2,
-          color: LANE_COLORS[node.lane % LANE_COLORS.length],
-        });
-      }
-    }
-  }
-
-  const maxLane = Math.max(1, ...nodes.map(n => n.lane + 1));
-  return { nodes, edges, width: 28 + maxLane * LANE_W };
-}
+import { CommitGraph, computeDag, ROW_H } from '@/components/CommitGraph';
 
 export default function GitStationPage() {
   const [data, setData] = useState(null);
-  const [repo, setRepo] = useState('rexillar_app');
+  const [repo, setRepo] = useWorkspaceRepo();
   const [branch, setBranch] = useState('');
   const [tab, setTab] = useState('dag'); // dag | files | branches
   const [selectedSha, setSelectedSha] = useState('');
@@ -151,7 +96,7 @@ export default function GitStationPage() {
 
   if (restricted) return <PublicRepositories restricted />;
   return (
-    <AppShell>
+    <AppShell repository={repo}>
       <main className="space-y-5">
         <header className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-4 sm:flex-row sm:items-end">
           <div>
@@ -197,7 +142,7 @@ export default function GitStationPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex gap-1.5">
             {[
-              ['dag', 'Commit DAG', GitBranch],
+              ['dag', 'Commit graph', GitBranch],
               ['files', 'File Explorer', FolderTree],
               ['branches', 'Branches & Protection', Shield],
             ].map(([id, label, Icon]) => (
@@ -252,32 +197,7 @@ export default function GitStationPage() {
                   </div>
                 ) : (
                   <div className="relative w-full min-w-0">
-                    <svg width={Math.min(dag.width, 110)} height={dag.nodes.length * ROW_H} className="pointer-events-none absolute left-0 top-0">
-                      {dag.edges.map(edge => {
-                        const midY = (edge.y1 + edge.y2) / 2;
-                        return (
-                          <path
-                            key={edge.id}
-                            d={`M ${edge.x1} ${edge.y1} C ${edge.x1} ${midY}, ${edge.x2} ${midY}, ${edge.x2} ${edge.y2}`}
-                            fill="none"
-                            stroke={edge.color}
-                            strokeWidth={1.75}
-                            strokeOpacity={0.75}
-                          />
-                        );
-                      })}
-                      {dag.nodes.map(node => (
-                        <circle
-                          key={node.sha}
-                          cx={14 + node.lane * LANE_W}
-                          cy={node.row * ROW_H + ROW_H / 2}
-                          r={4.5}
-                          fill={LANE_COLORS[node.lane % LANE_COLORS.length]}
-                          stroke="#0C0D10"
-                          strokeWidth={1.5}
-                        />
-                      ))}
-                    </svg>
+                    <CommitGraph dag={dag}/>
                     <div>
                       {dag.nodes.map(node => {
                         const active = node.sha === selectedSha;

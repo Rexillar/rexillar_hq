@@ -2,23 +2,45 @@ import Link from 'next/link';
 import Logo from '@/components/Logo';
 import ProductPreview from '@/components/ProductPreview';
 
-const workflow = ['GitHub activity', 'Triage', 'Ownership', 'Workstream', 'Review', 'Release'];
+import { ArrowUpRight, ArrowRight, GitPullRequest } from 'lucide-react';
+import styles from './landing.module.css';
+
+const workflow = ['GitHub activity', 'Triage', 'Assignment', 'Discussion', 'Review', 'Release'];
 const stories = [
-  ['Git history & branches, mapped deterministically.', 'Inspect real commit DAG lanes, branch protection, and repository file trees directly from GitHub without leaving the workstation.', 'Git Station', 'git'],
-  ['7-layer architecture from live manifests.', 'Scan package.json, Python, Go, Rust, Docker, Terraform, and GitHub Actions into an interactive ELK.js graph with file-level evidence.', 'Architecture', 'architecture'],
+  ['Follow a branch through time.', 'Inspect real commit DAG lanes, branch protection, and repository file trees directly from GitHub without leaving the workstation.', 'Git Station', 'git'],
+  ['Map your repository.', 'Scan package.json, Python, Go, Rust, Docker, Terraform, and GitHub Actions into an interactive ELK.js graph with file-level evidence.', 'Architecture', 'architecture'],
   ['Know what a commit or PR impacts before merging.', 'Trace changed files to affected architecture layers, security-sensitive boundaries, documentation drift candidates, and CI check runs.', 'Change Impact', 'impact'],
   ['Git-native documentation governance.', 'Draft in rich-text or Markdown, preview diffs, and publish approved documentation updates into /docs via pull requests.', 'Git Docs', 'docs'],
 ];
 
 export default function LandingPage() {
   return <main className="site">
-    <header className="site-header"><nav className="site-nav" aria-label="Primary navigation"><Link href="/" aria-label="Rexillar home"><Logo size="md" subtitle={null} /></Link><div className="site-nav-links"><a href="#product">Product</a><a href="#workflow">Workflow</a><a href="https://github.com/Rexillar" target="_blank" rel="noreferrer">GitHub</a></div><div className="site-nav-actions"><Link href="/login" className="site-signin">Sign in</Link><Link href="/login" className="site-button site-button-primary">Open HQ</Link></div><details className="site-mobile-nav"><summary aria-label="Open navigation">Menu</summary><div><a href="#product">Product</a><a href="#workflow">Workflow</a><a href="https://github.com/Rexillar" target="_blank" rel="noreferrer">GitHub</a><Link href="/login">Open HQ</Link></div></details></nav></header>
-    <section className="site-hero"><div><p className="site-eyebrow">REXILLAR HQ</p><h1>Engineering, in sync.</h1><p className="site-lead">Coordinate issues, decisions and releases in one workspace connected to GitHub.</p><div className="site-hero-actions"><Link className="site-button site-button-primary" href="/login">Open HQ</Link><Link className="site-button site-button-secondary" href="/demo">Explore demo</Link><Link className="site-button site-button-secondary" href="/explore/architecture">Browse public repositories</Link></div></div><ProductPreview /></section>
-    <section className="site-intro" id="product"><div><p className="site-eyebrow">THE OPERATING LAYER</p><h2>From repository activity to coordinated execution.</h2></div><p>Rexillar gives engineering organizations one calm place to make the next operational decision. GitHub remains canonical; Rexillar makes ownership, discussion, review, and follow-through easier to see.</p></section>
+    <header className={styles.header}>
+      <nav aria-label="Primary navigation">
+        <Link href="/" aria-label="REXILLAR HQ home"><Logo /></Link>
+        <div className={styles.links}>
+          <a href="#product">Product</a>
+          <a href="#workflow">Workflow</a>
+          <a href="https://github.com/Rexillar">GitHub <ArrowUpRight size={14}/></a>
+        </div>
+        <Link href="/hq/home" className={styles.open}>Open HQ <ArrowUpRight size={17}/></Link>
+      </nav>
+    </header>
+    <section className={styles.hero}>
+      <div className={styles.copy}>
+        <p><GitPullRequest size={16}/> GitHub code reviews</p>
+        <h1>Every change.<br/><em>One thread.</em></h1>
+        <div>Find what needs review, share a commit and keep the conversation beside the code in REXILLAR HQ.</div>
+        <Link href="/demo">Explore demo <ArrowRight size={17}/></Link>
+        <Link href="/explore/architecture">Browse public repositories</Link>
+      </div>
+      <div className={styles.preview}><ProductPreview /></div>
+    </section>
+    <section className="site-intro" id="product"><div><p className="site-eyebrow">PRODUCT</p><h2>See what changed and why.</h2></div><p>Trace a branch, check which services a change touches and update the docs. Your team can follow the decision back to the original GitHub commit.</p></section>
     <section className="site-stories" aria-label="Product capabilities">{stories.map(([title, copy, label, station], index) => <article className="site-story" key={title}><div className="site-story-copy"><p className="site-eyebrow">0{index + 1} · {label}</p><h2>{title}</h2><p>{copy}</p></div><div className="site-story-visual"><ProductPreview compact station={station} /></div></article>)}</section>
-    <section className="site-workflow" id="workflow"><div><p className="site-eyebrow">WORKFLOW</p><h2>A clear path from signal to release.</h2></div><ol>{workflow.map((step, index) => <li key={step}><span>{String(index + 1).padStart(2, '0')}</span><strong>{step}</strong></li>)}</ol></section>
+    <section className="site-workflow" id="workflow"><div><p className="site-eyebrow">WORKFLOW</p><h2>From issue to release.</h2></div><ol>{workflow.map((step, index) => <li key={step}><span>{String(index + 1).padStart(2, '0')}</span><strong>{step}</strong></li>)}</ol></section>
     <section className="site-trust"><div><p className="site-eyebrow">ENGINEERING DISCIPLINE</p><h2>Built for accountable operations.</h2></div><ul><li><strong>GitHub-first synchronization</strong><span>Repository activity is synchronized into operational queues.</span></li><li><strong>Explicit external changes</strong><span>Actions that change GitHub require confirmation in the workspace.</span></li><li><strong>Authorized workspace access</strong><span>Repository activity is scoped to the connected organization and selected repositories.</span></li><li><strong>Private execution space</strong><span>Personal follow-through stays separate from shared operational rooms.</span></li></ul></section>
-    <section className="site-final"><p className="site-eyebrow">REXILLAR HQ</p><h2>Bring your engineering work together.</h2><Link className="site-button site-button-primary" href="/login">Open Rexillar HQ</Link></section>
-    <footer className="site-footer"><Logo size="md" subtitle={null} /><span>Engineering operations infrastructure.</span><div><a href="https://github.com/Rexillar" target="_blank" rel="noreferrer">GitHub</a><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></div><small>© {new Date().getFullYear()} Rexillar</small></footer>
+    <section className="site-final"><p className="site-eyebrow">REXILLAR HQ</p><h2>Ready to review?</h2><Link className="site-button site-button-primary" href="/hq/home">Open HQ</Link></section>
+    <footer className="site-footer"><Logo size="md" subtitle={null} /><span>Code review and collaboration.</span><div><a href="https://github.com/Rexillar" target="_blank" rel="noreferrer">GitHub</a><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></div><small>© {new Date().getFullYear()} REXILLAR HQ</small></footer>
   </main>;
 }

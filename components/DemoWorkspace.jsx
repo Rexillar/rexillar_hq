@@ -29,12 +29,12 @@ export default function DemoWorkspace() {
   return (
     <LazyMotion features={domAnimation}>
       <MotionConfig reducedMotion="user">
-        <section className="demo-workspace" aria-label="Interactive Rexillar simulation">
+        <section className="demo-workspace" aria-label="Interactive REXILLAR HQ demo">
           <header>
             <div>
               <p className="site-eyebrow">SIMULATION WORKSPACE</p>
               <h2>Project execution</h2>
-              <p>Read-only fixture data. It is derived from current implementation work and never syncs to GitHub or MongoDB.</p>
+              <p>Try the filters below. These sample tasks stay in the demo.</p>
             </div>
             <span>SIMULATION MODE</span>
           </header>

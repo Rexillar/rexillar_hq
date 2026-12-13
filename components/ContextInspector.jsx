@@ -7,8 +7,8 @@ import { ExternalLink, GitBranch, Network, RefreshCw, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
-export default function ContextInspector({ open, onClose }) {
-  const [repo, setRepo] = useState('rexillar_app');
+export default function ContextInspector({ open, onClose, initialRepo }) {
+  const [repo, setRepo] = useState(initialRepo || 'rexillar_app');
   const [graph, setGraph] = useState(null);
   const [loading, setLoading] = useState(false);
 
