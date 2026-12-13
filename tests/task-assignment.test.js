@@ -25,4 +25,10 @@ describe('task assignment authority', () => {
     expect((await update({ status: 'DONE' })).status).toBe(403);
     expect(mocks.update).not.toHaveBeenCalled();
   });
+  it('requires a blocked reason when setting status to BLOCKED', async () => {
+    mocks.member.mockResolvedValue({ role: 'CONTRIBUTOR' });
+    expect((await update({ status: 'BLOCKED' })).status).toBe(400);
+    mocks.update.mockResolvedValueOnce({ status: 'BLOCKED', blockedReason: 'Waiting on API' });
+    expect((await update({ status: 'BLOCKED', blockedReason: 'Waiting on API' })).status).toBe(200);
+  });
 });

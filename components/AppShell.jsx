@@ -34,20 +34,75 @@ function ModuleList({ modules, compact, close }) {
 
 function Palette({ modules, open, setOpen }) {
   const router = useRouter();
-  function go(href) { setOpen(false); router.push(href); }
-  return <Dialog.Root open={open} onOpenChange={setOpen}>
+  const [query, setQuery] = useState('');
+  const [room, setRoom] = useState('');
+  const [author, setAuthor] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [result, setResult] = useState(null);
+  const rooms = modules.find(module => module.label === 'Community')?.tabs.filter(
+    item => item.href === '/team' || item.href.startsWith('/hq/room/'),
+  ) || [];
+  const term = query.trim();
+  useEffect(() => {
+    if (!open) { setResult(null); return; }
+    const term = query.trim();
+    if (!term) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ q: term, channel: room, author, from, to });
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch('/api/rexillar/search?' + params, { signal: controller.signal, cache: 'no-store' });
+        const json = await response.json();
+        if (!response.ok || !json.success) throw new Error();
+        if (!controller.signal.aborted) setResult(json.data);
+      } catch {
+        if (!controller.signal.aborted) setResult(false);
+      }
+    }, 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [open, query, room, author, from, to]);
+  function change(setter) {
+    return value => { setResult(null); setter(value); };
+  }
+  function close() { setResult(null); setOpen(false); }
+  function go(href) { close(); router.push(href); }
+  const groups = [
+    ['Messages', result?.messages, row => row.body, row => row.author],
+    ['Tasks', result?.tasks, row => row.title, row => row.status],
+    ['Documents', result?.documents, row => row.title, row => row.category],
+  ];
+  return <Dialog.Root open={open} onOpenChange={next => next ? setOpen(true) : close()}>
     <Dialog.Portal>
       <Dialog.Overlay className="hq-nav-shade"/>
       <Dialog.Content className="hq-palette" aria-describedby={undefined}>
         <Dialog.Title className="sr-only">Command palette</Dialog.Title>
-        <Command label="Find a page or action">
+        <Command label="Search workspace" filter={(value, search, keywords) =>
+          keywords?.includes('workspace-result') || value.toLowerCase().includes(search.toLowerCase().trim()) ? 1 : 0}>
           <div className="hq-query">
             <Search size={18} aria-hidden/>
-            <Command.Input autoFocus placeholder="Search pages and actions…"/>
+            <Command.Input autoFocus value={query} onValueChange={change(setQuery)} maxLength={120} placeholder="Search workspace…"/>
             <Dialog.Close aria-label="Close search"><X size={18}/></Dialog.Close>
           </div>
+          {term && <div className="grid grid-cols-2 gap-2 border-b border-white/10 p-3 sm:grid-cols-4">
+            <select aria-label="Room" value={room} onChange={event => change(setRoom)(event.target.value)} className="min-w-0 rounded bg-zinc-800 p-1">
+              <option value="">All rooms</option>
+              {rooms.map(item => <option key={item.href} value={item.href === '/team' ? 'team-work' : item.href.split('/').at(-1)}>{item.label}</option>)}
+            </select>
+            <input aria-label="Author" placeholder="GitHub author" value={author} onChange={event => change(setAuthor)(event.target.value)} className="min-w-0 rounded bg-zinc-800 p-1"/>
+            <input aria-label="From date" type="date" value={from} onChange={event => change(setFrom)(event.target.value)} className="min-w-0 rounded bg-zinc-800 p-1"/>
+            <input aria-label="Through date" type="date" value={to} onChange={event => change(setTo)(event.target.value)} className="min-w-0 rounded bg-zinc-800 p-1"/>
+          </div>}
           <Command.List>
-            <Command.Empty>No matching pages or actions.</Command.Empty>
+            {term && result === null && <p role="status" className="p-3">Searching workspace…</p>}
+            {term && result === false && <p role="status" className="p-3">Workspace search is unavailable.</p>}
+            {result && groups.map(([heading, rows, title, detail]) => rows?.length > 0 &&
+              <Command.Group key={heading} heading={heading}>
+                {rows.map(row => <Command.Item key={row.id} value={heading + row.id} keywords={['workspace-result']} onSelect={() => go(row.href)}>
+                  <span className="min-w-0 break-words">{title(row)} <small className="text-zinc-400">{detail(row)}</small></span>
+                </Command.Item>)}
+              </Command.Group>)}
+            <Command.Empty>{result && 'No matching results.'}</Command.Empty>
             {modules.map(({ label, tabs }) => {
               const Icon = icons[label];
               return <Command.Group heading={label} key={label}>

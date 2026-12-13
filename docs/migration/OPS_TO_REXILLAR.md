@@ -18,3 +18,12 @@
 
 ## Database Cleanup Protection
 Legacy OPS records in MongoDB (`tasks`, `projects`, `calendarplans`, etc.) are never deleted automatically during app startup. Use `scripts/reset-rexillar-clean.mjs` (dry-run by default; `--apply` to execute).
+
+## Verify the Rexillar HQ repository rename
+
+1. Take a read-only snapshot of the integration selection, existing project IDs, and their repository links. Record the canonical GitHub owner, repository ID, name, and visibility.
+2. Confirm that the old and current GitHub URLs resolve to Rexillar repository ID `1491127230` and that GitHub lists the current name as `rexillar_hq`. Stop if the old name now belongs to a different repository or GitHub cannot verify the identity.
+3. With an owner account, open Projects and confirm that a row linked to the old name opens the same project ID and displays the current repository name. With a restricted account, confirm that a project linked to any unreadable repository stays hidden.
+4. During a provider outage, confirm that the portfolio reports the verification problem and continues to show eligible unlinked projects. Repeat the owner check after recovery and compare the project IDs against the snapshot.
+
+The read-time alias leaves stored selections and links in place. To roll it back, revert the alias in the application and compare the same records against the snapshot. No database rollback is required for the read-time alias.

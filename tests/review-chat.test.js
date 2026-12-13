@@ -56,10 +56,28 @@ it('checks parent in the same channel and only allows root messages', async () =
   expect((await post({ parentId })).status).toBe(404);
   expect(Message.exists).toHaveBeenCalledWith({ channel: 'reviews', hiddenFor:{$ne:'u1'}, _id: parentId, parentId: null });
 });
-it('rejects a duplicate before contacting GitHub', async () => {
-  Throttle.findOneAndUpdate.mockResolvedValueOnce({}).mockRejectedValueOnce({ code: 11000 });
+it('shares the ten-slot send limit with clients that omit a send ID', async () => {
+  Throttle.findOneAndUpdate.mockRejectedValue({ code: 11000 });
   expect((await post({ githubUrl: 'app@deadbee' })).status).toBe(429);
   expect(github).not.toHaveBeenCalled();
+  expect(Throttle.findOneAndUpdate.mock.calls.map(([filter]) => filter._id))
+    .toEqual(Array.from({ length: 10 }, (_, n) => 'send:u1:' + n));
+});
+it('allows only ten concurrent sends across clients with and without a send ID', async () => {
+  const slots = new Set();
+  Throttle.findOneAndUpdate.mockImplementation(async ({ _id }) => {
+    if (slots.has(_id)) throw { code: 11000 };
+    slots.add(_id);
+    return {};
+  });
+  Message.findOne.mockReturnValue({ select: () => ({ lean: async () => null }) });
+  const responses = await Promise.all(Array.from({ length: 14 }, (_, index) => post({
+    body: 'Concurrent message ' + index,
+    ...(index % 2 === 0 ? { clientId: 'device-message-id-' + index } : {}),
+  })));
+  expect(responses.filter(response => response.status === 200)).toHaveLength(10);
+  expect(responses.filter(response => response.status === 429)).toHaveLength(4);
+  expect(Message.create).toHaveBeenCalledTimes(10);
 });
 it('refreshes the root feed without GitHub calls or replies', async () => {
   Message.find.mockReturnValue({ select: () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }) });
@@ -191,4 +209,55 @@ it('lets a client retry an interrupted write with the same send key',async()=>{
   expect((await post({clientId})).status).toBe(500);
   expect((await post({clientId})).status).toBe(200);
   expect(Message.create.mock.calls.map(([row])=>row.sendKey)).toEqual(['u1:'+clientId,'u1:'+clientId]);
+});
+it('enforces room-specific posting rules for announcements and welcome',async()=>{
+  Message.find.mockReturnValue({select:()=>({sort:()=>({limit:()=>({lean:async()=>[]})})})});
+  memberFor.mockResolvedValue({admissionStatus:'ADMITTED',role:'CONTRIBUTOR'});
+  expect((await GET({url:'https://hq.test/?channel=announcements'})).status).toBe(200);
+  expect((await post({channel:'announcements'})).status).toBe(403);
+  expect((await post({channel:'welcome'})).status).toBe(200);
+
+  memberFor.mockResolvedValue({admissionStatus:'ADMITTED',role:'MAINTAINER'});
+  expect((await post({channel:'announcements'})).status).toBe(200);
+
+  memberFor.mockResolvedValue({admissionStatus:'ADMITTED',role:'VIEWER'});
+  expect((await post({channel:'welcome'})).status).toBe(403);
+});
+it('toggles message reactions once per user without leaking userIds',async()=>{
+  admitted([]);
+  Message.findOne.mockResolvedValueOnce({ _id: 'a'.repeat(24), reactions: [{ emoji: '👍', userIds: ['u2'] }] });
+  Message.findOneAndUpdate.mockResolvedValueOnce({});
+  const res = await mutate(PATCH, { reaction: '👍' });
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ success: true, reactions: [{ emoji: '👍', count: 2, reacted: true }] });
+});
+
+it('scopes mention suggestions and keeps room access read only for viewers', async () => {
+  const directory = channel => GET({ url: 'https://hq.test/?mentions=1&channel=' + channel });
+  Member.find.mockReturnValue({ select: () => ({ lean: async () => [] }) });
+  memberFor.mockResolvedValue({ role: 'CONTRIBUTOR' });
+  expect((await directory('welcome')).status).toBe(200);
+  expect((await directory('announcements')).status).toBe(403);
+  expect((await directory('maintainers')).status).toBe(403);
+  memberFor.mockResolvedValue({ role: 'VIEWER' });
+  expect((await directory('welcome')).status).toBe(403);
+  memberFor.mockResolvedValue({ role: 'MAINTAINER' });
+  expect((await directory('announcements')).status).toBe(200);
+  expect((await directory('maintainers')).status).toBe(200);
+  expect(Member.find).toHaveBeenLastCalledWith({
+    admissionStatus: 'ADMITTED', githubLogin: { $ne: '' }, role: { $in: ['ADMIN', 'MAINTAINER'] },
+  });
+  memberFor.mockRejectedValue({ status: 403 });
+  expect((await directory('welcome')).status).toBe(403);
+  expect((await post({ channel: 'welcome' })).status).toBe(403);
+});
+
+it('retries a reaction when a different participant updates it first', async () => {
+  admitted([]);
+  Message.findOne.mockResolvedValueOnce({ __v: 4, reactions: [] })
+    .mockResolvedValueOnce({ __v: 5, reactions: [{ emoji: '👍', userIds: ['u2'] }] });
+  Message.findOneAndUpdate.mockResolvedValueOnce(null).mockResolvedValueOnce({});
+  const res = await mutate(PATCH, { reaction: '👍' });
+  expect(Message.findOneAndUpdate.mock.calls.map(([filter]) => filter.__v)).toEqual([4, 5]);
+  expect(await res.json()).toEqual({ success: true, reactions: [{ emoji: '👍', count: 2, reacted: true }] });
 });

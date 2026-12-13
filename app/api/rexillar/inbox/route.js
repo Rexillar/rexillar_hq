@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { requireSession } from '@/lib/require-session';
 import { workspacePolicy } from '@/lib/workspace-policy';
+import { readableWorkspaceRooms, workspaceRoomPath } from '@/lib/workspace-rooms';
 import { readableRepositories, projectRepositoryFilter } from '@/lib/repository-reads';
 import TeamMessage from '@/models/TeamMessage';
 import WorkspaceMember from '@/models/WorkspaceMember';
@@ -13,12 +14,12 @@ import InboxState from '@/models/InboxState';
 export const dynamic = 'force-dynamic';
 const fail = (error,status) => NextResponse.json({success:false,error},{status});
 
-async function discussions(user, admitted) {
-  const scope = { channel:'reviews', deletedAt:null, hiddenFor:{ $ne:user } };
+async function discussions(user, policy) {
+  const scope = { channel:{ $in:readableWorkspaceRooms(policy) }, deletedAt:null, hiddenFor:{ $ne:user } };
   const own = await TeamMessage.distinct('_id', { ...scope, authorUserId:user, parentId:null });
   const involved = await TeamMessage.distinct('parentId', { ...scope, authorUserId:user, parentId:{ $ne:null } });
   const conditions = [{ parentId:{ $in:[...own,...involved] }, authorUserId:{ $ne:user } }];
-  if (admitted) conditions.push({mentionRecipients:user}, {reviewerId:user,reviewState:'OPEN'});
+  if (policy.admitted) conditions.push({mentionRecipients:user}, {channel:'reviews',reviewerId:user,reviewState:'OPEN'});
   const rows = await TeamMessage.find({ ...scope, $or:conditions }).select('+mentionRecipients').sort({ _id:-1 }).limit(200).lean();
   const roots = new Set((await TeamMessage.distinct('_id', {
     ...scope, parentId:null, _id:{ $in:rows.map(r=>r.parentId).filter(Boolean) },
@@ -26,12 +27,12 @@ async function discussions(user, admitted) {
   const items = [];
   for (const row of rows) {
     if (row.parentId && !roots.has(String(row.parentId))) continue;
-    const assigned = admitted && String(row.reviewerId) === user && row.reviewState === 'OPEN';
+    const assigned = policy.admitted && String(row.reviewerId) === user && row.reviewState === 'OPEN';
     if (row.reviewState === 'RESOLVED') continue;
-    const tagged = admitted && row.mentionRecipients?.includes(user);
+    const tagged = policy.admitted && row.mentionRecipients?.includes(user);
     items.push({ id:'message-' + row._id, kind:assigned ? 'Reviews' : tagged ? 'Mentions' : 'Replies',
       title:row.body.slice(0,160), detail:row.authorName, updated:row.updatedAt || row.createdAt,
-      href:'/hq/room/reviews?thread=' + (row.parentId || row._id) + (row.parentId ? '&reply=' + row._id : '') });
+      href:workspaceRoomPath(row.channel || 'reviews') + '?thread=' + (row.parentId || row._id) + (row.parentId ? '&reply=' + row._id : '') });
   }
   return items;
 }
@@ -66,7 +67,7 @@ async function inbox(request, changing) {
   const compact = changing ? input.id.startsWith('message-') : new URL(request.url).searchParams.has('compact');
   let partial = false;
   const [messages, work, states] = await Promise.all([
-    discussions(user, policy.admitted),
+    discussions(user, policy),
     policy.admitted && !compact ? assignedWork(session).catch(()=>{partial=true;return [];}) : [],
     changing ? [] : InboxState.find({userId:user}).lean(),
   ]);

@@ -30,7 +30,16 @@ export async function POST(request, { params }) {
   if (!validId(params.id)) return NextResponse.json({ success: false, error: 'Project not found.' }, { status: 404 });
   try { await dbConnect(); const member = await memberFor(session);
     if (!['ADMIN', 'MAINTAINER', 'MENTOR'].includes(member.role)) return NextResponse.json({ success: false, error: 'Task assignment permission required.' }, { status: 403 }); const project = await projectFor(params.id, session); if (!project) return NextResponse.json({ success: false, error: 'Project not found.' }, { status: 404 }); const body = await request.json(); const title = String(body.title || '').trim(); const linkedGitHubUrl = String(body.linkedGitHubUrl || '').trim(); if (!title || title.length > 240) return NextResponse.json({ success: false, error: 'Provide a task title of 240 characters or fewer.' }, { status: 400 }); if (!validGitHubUrl(linkedGitHubUrl)) return NextResponse.json({ success: false, error: 'Link only Rexillar GitHub issues or pull requests.' }, { status: 400 }); const login = String(body.assignee || '').trim().toLowerCase().replace(/^@/, '');
+    const status = statuses.has(body.status) ? body.status : 'TODO';
+    const blockedReason = typeof body.blockedReason === 'string' ? body.blockedReason.trim() : '';
+    if (status === 'BLOCKED' && (!blockedReason || blockedReason.length > 500)) {
+      return NextResponse.json({ success: false, error: 'Provide a blocked reason (1–500 characters).' }, { status: 400 });
+    }
+    const sourceMessageId = body.sourceMessageId && validId(body.sourceMessageId) ? body.sourceMessageId : null;
+    if (body.sourceMessageId && !sourceMessageId) {
+      return NextResponse.json({ success: false, error: 'Invalid source message ID.' }, { status: 400 });
+    }
     const owner = login ? await WorkspaceMember.findOne({ githubLogin: login, admissionStatus: 'ADMITTED', role: { $ne: 'VIEWER' } }) : member;
     if (!owner) return NextResponse.json({ success: false, error: 'Choose an admitted contributor.' }, { status: 400 });
-    const task = await OrganizationTask.create({ organization: REXILLAR_ORG, projectId: project._id, title, description: String(body.description || '').trim(), status: statuses.has(body.status) ? body.status : 'TODO', priority: priorities.has(body.priority) ? body.priority : 'MEDIUM', ownerUserId: owner.userId, ownerGithubLogin: owner.githubLogin || '', linkedGitHubUrl, dueDate: body.dueDate ? new Date(body.dueDate) : null }); return NextResponse.json({ success: true, data: task }, { status: 201 }); } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+    const task = await OrganizationTask.create({ organization: REXILLAR_ORG, projectId: project._id, title, description: String(body.description || '').trim(), status, blockedReason: status === 'BLOCKED' ? blockedReason : '', priority: priorities.has(body.priority) ? body.priority : 'MEDIUM', ownerUserId: owner.userId, ownerGithubLogin: owner.githubLogin || '', linkedGitHubUrl, sourceMessageId, dueDate: body.dueDate ? new Date(body.dueDate) : null }); return NextResponse.json({ success: true, data: task }, { status: 201 }); } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
 }

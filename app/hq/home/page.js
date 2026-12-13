@@ -78,6 +78,7 @@ function Today() {
   const user = profile.data?.user;
   const first = user?.displayName?.trim().split(/\s+/)[0] || user?.githubLogin;
   const reviews = work.data?.reviews || [];
+  const issues = work.data?.issues || [];
   const recent = (feed.data || []).filter(row=>!row.deletedAt).slice(-5).reverse();
   return <AppShell><main className="rx-page rx-home">
     <header className="rx-welcome">
@@ -88,11 +89,21 @@ function Today() {
       {feed.writable ? <Link className="rx-primary" href={chat + '?compose=1'} onClick={dismiss}><Plus size={19}/>Request a review</Link> :
         feed.data ? <Link className="rx-primary" href={chat}>Read discussions <ChevronRight size={17}/></Link> : null}
     </header>
-    {guide && feed.writable && <aside className="rx-hint">
+    {guide && <aside className="rx-hint">
       <button onClick={dismiss} aria-label="Dismiss welcome"><X size={17}/></button>
-      <strong>Start with one question</strong>
-      <p>Paste a public commit link and ask what to check. Feedback stays in one thread.</p>
+      <strong>Get started in HQ</strong>
+      {work.data && <p><Link className="rx-link" href={'/hq/room/welcome' + (feed.writable ? '?compose=1' : '')}>
+        {feed.writable ? 'Say hello in Welcome' : 'Read the Welcome room'}
+      </Link>.</p>}
+      {feed.writable && <p>Attach a commit or pull request when you ask for feedback.
+        {work.data && ' Type @ followed by a teammate’s GitHub handle to mention them.'}</p>}
+      {work.restricted && <p><Link className="rx-link" href="/account">Check team access</Link> and ask a Rexillar maintainer to review your invitation if you are joining the team.</p>}
     </aside>}
+    <nav aria-label="Daily workspace" className="mb-4 flex flex-wrap gap-4">
+      <Link className="rx-link" href="/hq/home?view=inbox">Inbox</Link>
+      <Link className="rx-link" href={work.data ? '/team' : chat}>Chat</Link>
+      <Link className="rx-link" href="/hq/projects">Projects</Link>
+    </nav>
     <Inbox compact/>
     <div className="rx-columns">
       <section><div className="rx-between"><h2>Waiting for your review</h2>{reviews.length > 0 && <span className="rx-count">{reviews.length}</span>}</div>
@@ -103,6 +114,13 @@ function Today() {
             <GitPullRequest size={20}/><span><strong>{row.title}</strong><small>{row.repository} #{row.number}</small></span><ArrowUpRight size={17}/>
           </a>) : work.data?.status && work.data.status !== "cached" ? null : <p className="rx-muted">No pending GitHub reviews in the last sync. <Link className="rx-link" href="/rexillar?view=issues">Explore issues and PRs</Link></p>}</State>}
       </section>
+      {work.data && <section>
+        <div className="rx-between"><h2>Assigned issues</h2></div>
+        {issues.length ? issues.slice(0, 5).map(row =>
+          <a className="rx-row" key={row._id} href={row.url} target="_blank" rel="noreferrer">
+            <span><strong>{row.title}</strong><small>{row.repository} #{row.number}</small></span><ArrowUpRight size={17}/>
+          </a>) : <p className="rx-muted">No assigned issues in the last sync. <Link className="rx-link" href="/rexillar?view=mywork">Open My Work</Link></p>}
+      </section>}
       <section><div className="rx-between"><h2>Recent discussions</h2><Link className="rx-link" href={chat}>View all</Link></div>
         <State source={feed}>{recent.length ? recent.map(row =>
           <Link key={row._id} className="rx-row" href={chat + '?thread=' + row._id}>

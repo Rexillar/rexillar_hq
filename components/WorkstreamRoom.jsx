@@ -1,7 +1,8 @@
 'use client';
 
 import { useRoomUpdates, useRoomDraft } from '@/lib/use-room-updates';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { ArrowUpRight, ChevronRight, LoaderCircle, Paperclip, GitCommitHorizontal, Hash, MessageSquare, RefreshCw, Send, X } from 'lucide-react';
 import MessageActions from './MessageActions';
@@ -12,6 +13,46 @@ import { reviewLink } from '@/lib/review-link';
 
 const endpoint = '/api/rexillar/messages';
 const accent = 'text-[#C8F65D]';
+const quickReactions = { '👍': 'Thumbs up', '🎉': 'Celebrate', '👀': 'Eyes' };
+
+function Reactions({ row, actions }) {
+  const [pending, setPending] = useState(false);
+  const [updated, setUpdated] = useState(null);
+  const reactions = updated?.source === row ? updated.reactions : row.reactions || [];
+  const options = new Set([...reactions.map(item => item.emoji), ...(actions.writable ? Object.keys(quickReactions) : [])]);
+  if (row.deletedAt || !options.size) return null;
+
+  async function toggle(emoji) {
+    setPending(true);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: row._id, channel: actions.room, parentId: row.parentId || null, reaction: emoji }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error);
+      setUpdated({ source: row, reactions: result.reactions });
+    } catch (error) {
+      toast.error(error.message || 'Could not update reaction.');
+    } finally {
+      setPending(false);
+      actions.refresh();
+    }
+  }
+
+  return <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Message reactions">
+    {[...options].map(emoji => {
+      const reaction = reactions.find(item => item.emoji === emoji);
+      const label = quickReactions[emoji] || emoji;
+      const content = <>{emoji}{reaction?.count ? ' ' + reaction.count : ''}</>;
+      const style = 'rounded border border-white/15 px-2 py-1 text-xs aria-pressed:border-lime-300 aria-pressed:text-lime-300';
+      return actions.writable ? <button key={emoji} type="button" className={style} disabled={pending}
+        aria-label={label + ' reaction' + (reaction?.count ? ', ' + reaction.count : '')}
+        aria-pressed={Boolean(reaction?.reacted)} onClick={() => toggle(emoji)}>{content}</button>
+        : <span key={emoji} className={style} aria-label={label + ', ' + reaction.count}>{content}</span>;
+    })}
+  </div>;
+}
 
 function Message({ row, open, grouped, actions }) {
   const link = reviewLink(row.githubUrl);
@@ -58,6 +99,7 @@ function Message({ row, open, grouped, actions }) {
             actions.refresh();
           }}>{row.reviewState==='OPEN'?'Resolve review':'Reopen review'}</button>}
         </div>}
+        <Reactions row={row} actions={actions}/>
         {open && <button onClick={() => open(row)} className="rx-replies">
           <MessageSquare size={15}/>{row.replies ? row.replies + (row.replies === 1 ? ' reply' : ' replies') : 'Discuss'}<ChevronRight size={14}/>
         </button>}
@@ -302,13 +344,13 @@ function Feed({ room, parent, open, close, revision, refresh, drafts, setStream 
         const el = event.currentTarget;
         follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 65;
       }} className="rx-log min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {parent && data && (data.parent || parent.body) && <Message row={data.parent || parent} actions={{room, refresh, closeThread:close}}/>}
+        {parent && data && (data.parent || parent.body) && <Message row={data.parent || parent} actions={{room, refresh, writable:data.writable, closeThread:close}}/>}
         {data?.more && <button type="button" className="rx-link w-full py-3 text-center" onClick={()=>{
           anchor.current={top:list.current.scrollTop,height:list.current.scrollHeight};
           follow.current=false;
           setOlder(n=>n+1);
         }}>Load earlier messages</button>}
-        {data && <Messages rows={data.data} open={open} actions={{room, refresh}}/>}
+        {data && <Messages rows={data.data} open={open} actions={{room, refresh, writable:data.writable}}/>}
         {data && !data.data.length && !(reviews && guide && data.writable) && <div className="mx-auto max-w-md px-6 py-12 text-center">
           <GitCommitHorizontal size={32} className={'mx-auto mb-3 ' + accent}/>
           <h3 className="text-lg font-semibold">{parent ? 'Start the discussion' : 'What needs a second look?'}</h3>
@@ -380,6 +422,9 @@ function Feed({ room, parent, open, close, revision, refresh, drafts, setStream 
 }
 
 function Discussion({ room }) {
+  const params = useSearchParams();
+  const thread = params.get('thread');
+  const reply = params.get('reply');
   const [parent, setParent] = useState(null);
   const [revision, setRevision] = useState(0);
   const [stream, setStream] = useState(false);
@@ -394,7 +439,7 @@ function Discussion({ room }) {
     restore();
     window.addEventListener('popstate',restore);
     return () => window.removeEventListener('popstate',restore);
-  }, [room]);
+  }, [room, thread]);
   function open(row) {
     const url = new URL(location.href);
     url.searchParams.delete('compose');
@@ -418,7 +463,7 @@ function Discussion({ room }) {
           <Feed {...shared} open={open} setStream={setStream}/>
         </div>
         {parent && <aside className="w-full min-w-0 border-l border-white/10 lg:w-[42%]">
-          <Feed key={parent._id} {...shared} parent={parent} close={close}/>
+          <Feed key={parent._id + ':' + (reply || '')} {...shared} parent={parent} close={close}/>
         </aside>}
       </div>
     </div>
@@ -426,5 +471,7 @@ function Discussion({ room }) {
 }
 
 export default function WorkstreamRoom({ room = 'team-work' }) {
-  return <AppShell wide><Discussion key={room} room={room}/></AppShell>;
+  return <AppShell wide><Suspense fallback={<p role="status">Loading discussion…</p>}>
+    <Discussion key={room} room={room}/>
+  </Suspense></AppShell>;
 }

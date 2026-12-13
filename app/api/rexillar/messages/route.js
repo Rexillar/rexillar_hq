@@ -1,7 +1,7 @@
 import { roomEvents } from '@/lib/room-events';
 import { workspacePolicy } from '@/lib/workspace-policy';
+import { workspaceRooms } from '@/lib/workspace-rooms';
 import { handles, resolveMentions } from '@/lib/mentions';
-import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { requireSession } from '@/lib/require-session';
@@ -13,7 +13,7 @@ import ChatThrottle from '@/models/ChatThrottle';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-const channels = new Set(['reviews', 'team-work', 'triage', 'release', 'maintainers', 'contributors']);
+const channels = new Set(workspaceRooms);
 const fail = (error, status = 400) => NextResponse.json({ success: false, error }, { status });
 
 async function access(session, channel) {
@@ -25,8 +25,10 @@ async function access(session, channel) {
     return { writable:policy.reviewWrite, admitted:policy.admitted, moderate:policy.canManage };
   }
   const member = await memberFor(session);
-  if (channel === 'maintainers' && !['ADMIN', 'MAINTAINER'].includes(member.role)) return fail('Maintainer access required.', 403);
-  return { writable: ['ADMIN', 'MAINTAINER'].includes(member.role), admitted: true, moderate: ['ADMIN','MAINTAINER'].includes(member.role) };
+  const isManager = ['ADMIN', 'MAINTAINER'].includes(member.role);
+  if (channel === 'maintainers' && !isManager) return fail('Maintainer access required.', 403);
+  const writable = channel === 'announcements' ? isManager : member.role !== 'VIEWER';
+  return { writable, admitted: true, moderate: isManager };
 }
 
 async function reserve(key, duration) {
@@ -60,6 +62,14 @@ async function preview(link, requireChange) {
   return {public:true};
 }
 
+function presentReactions(reactions, user) {
+  if (!Array.isArray(reactions) || !reactions.length) return undefined;
+  const list = reactions
+    .filter(item => item?.emoji && Array.isArray(item.userIds) && item.userIds.length > 0)
+    .map(item => ({ emoji: item.emoji, count: item.userIds.length, reacted: item.userIds.includes(user) }));
+  return list.length ? list : undefined;
+}
+
 function present(row, user, permission) {
   const mine = String(row.authorUserId) === user;
   if (row.reviewState) {
@@ -69,6 +79,9 @@ function present(row, user, permission) {
   row.canEdit = !row.deletedAt && permission.writable && mine;
   row.canRemove = !row.deletedAt && Boolean(row.canEdit || permission.moderate);
   row.mentioned = Boolean(row.mentionRecipients?.includes(user));
+  const reactions = presentReactions(row.reactions, user);
+  if (reactions) row.reactions = reactions;
+  else delete row.reactions;
   for (const key of ['mentionRecipients','authorUserId','hiddenFor','removedBy']) delete row[key];
   return row;
 }
@@ -104,7 +117,7 @@ async function handle(request, method) {
       }
       const update = personal ? { $addToSet: { hiddenFor:user } } : {
         $set: { deletedAt:new Date(), removedBy:session.userId, body:'Message deleted', githubUrl:'' },
-        $unset: { insight:1, mentionTags:1, mentionRecipients:1, editedAt:1, reviewerId:1, reviewerLogin:1, reviewState:1, resolvedAt:1 },
+        $unset: { insight:1, mentionTags:1, mentionRecipients:1, editedAt:1, reviewerId:1, reviewerLogin:1, reviewState:1, resolvedAt:1, reactions:1 },
       };
       const previous = await TeamMessage.findOneAndUpdate(target,update);
       if (!previous) return fail('Message unavailable or already removed.',404);
@@ -183,6 +196,30 @@ async function handle(request, method) {
       if (!updated) return fail('Review unavailable or already updated.',409);
       return NextResponse.json({success:true});
     }
+    if (method === 'PATCH' && input.reaction !== undefined) {
+      const emoji = typeof input.reaction === 'string' ? input.reaction.trim() : '';
+      if (!emoji || emoji.length > 16 || !/\p{Emoji_Presentation}|\uFE0F/u.test(emoji)) return fail('Provide a valid reaction.');
+      const scope = { ...target, deletedAt: null };
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const message = await TeamMessage.findOne(scope);
+        if (!message) return fail('Message unavailable.', 404);
+        const list = (message.reactions || []).map(r => ({ emoji: r.emoji, userIds: [...r.userIds] }));
+        const existing = list.find(r => r.emoji === emoji);
+        if (existing) {
+          existing.userIds = existing.userIds.includes(user) ? existing.userIds.filter(id => id !== user) : [...existing.userIds, user];
+        } else {
+          if (list.length >= 20) return fail('This message already has 20 different reactions.');
+          list.push({ emoji, userIds: [user] });
+        }
+        const next = list.filter(r => r.userIds.length > 0);
+        const updated = await TeamMessage.findOneAndUpdate(
+          { ...scope, __v: message.__v ?? null },
+          { $set: { reactions: next }, $inc: { __v: 1 } },
+        );
+        if (updated) return NextResponse.json({ success: true, reactions: presentReactions(next, user) || [] });
+      }
+      return fail('Reactions changed. Try again.', 409);
+    }
     const body = typeof input.body === 'string' ? input.body.trim() : '';
     if (!body || body.length > 4000) return fail('Write between 1 and 4,000 characters.');
     const link = reviewLink(input.githubUrl);
@@ -220,14 +257,13 @@ async function handle(request, method) {
     if (sendKey) {
       const replay = await receipt();
       if (replay) return replay;
-      // Ten independently reserved slots give each sender a rolling ten-second window.
-      let accepted = false;
-      for (let n=0; n<10 && !accepted; n++) accepted = await reserve('send:' + key + ':' + n, 10000);
-      if (!accepted) return fail('Too many messages. Retry in a few seconds.',429);
-    } else {
-      if (!await reserve(key, 4000)) return fail('Wait four seconds between messages.', 429);
-      const hash = createHash('sha256').update(JSON.stringify([key, channel, parentId, body.toLowerCase(), githubUrl])).digest('hex');
-      if (!await reserve(hash, 60000)) return fail('That message was already sent recently.', 429);
+    }
+    // Share the same atomic rate limit across rooms, devices, and clients without a send ID.
+    let accepted = false;
+    for (let n=0; n<10 && !accepted; n++) accepted = await reserve('send:' + key + ':' + n, 10000);
+    if (!accepted) {
+      const replay = sendKey && await receipt();
+      return replay || fail('Too many messages. Retry in a few seconds.',429);
     }
     let insight;
     if (link) {

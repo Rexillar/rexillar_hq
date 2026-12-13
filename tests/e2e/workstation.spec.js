@@ -426,6 +426,38 @@ test('pending contributor can explore public Git and switch to personal work', a
   await expect(page).toHaveURL(/\/personal$/);
 });
 
+test('command palette opens a filtered message in its exact thread at 360 px', async ({ page, context }) => {
+  const thread = '507f1f77bcf86cd799439001';
+  const reply = '507f1f77bcf86cd799439002';
+  const body = 'Searchable release reply';
+  await page.setViewportSize({ width: 360, height: 800 });
+  await context.addCookies([{ name: 'ops_session', value: await createTestSessionCookie(), domain: '127.0.0.1', path: '/' }]);
+  await mockAuthenticatedWorkspace(page);
+  await page.route('**/api/rexillar/search?**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const messages = params.get('q') === 'release' && params.get('channel') === 'reviews'
+      ? [{ id: reply, body, author: 'teammate', href: '/hq/room/reviews?thread=' + thread + '&reply=' + reply }]
+      : [];
+    return route.fulfill({ json: { success: true, data: { messages, tasks: [], documents: [] } } });
+  });
+  await page.route('**/api/rexillar/messages?**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const root = { _id: thread, body: 'Release thread', authorName: 'Teammate', createdAt: new Date().toISOString() };
+    const row = { ...root, _id: reply, parentId: thread, body };
+    return route.fulfill({ json: params.get('parentId')
+      ? { success: true, writable: true, parent: root, data: [row], target: row }
+      : { success: true, writable: true, data: [root] } });
+  });
+  await page.goto('/hq/room/reviews');
+  await page.getByRole('button', { name: 'Open command palette' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Command palette' });
+  await dialog.getByPlaceholder('Search workspace…').fill('release');
+  await dialog.getByRole('combobox', { name: 'Room' }).selectOption('reviews');
+  await dialog.getByRole('option', { name: /Searchable release reply/ }).click();
+  await expect(page).toHaveURL(new RegExp('thread=' + thread + '&reply=' + reply));
+  await expect(page.locator('#message-' + reply)).toContainText(body);
+});
+
 test('public architecture and docs open in-app after sign-in without organization approval', async ({ page, context }) => {
   await context.addCookies([{ name: 'ops_session', value: await createTestSessionCookie(), domain: '127.0.0.1', path: '/' }]);
   await mockAuthenticatedWorkspace(page, { admissionStatus: 'PENDING', role: 'CONTRIBUTOR' });
@@ -478,7 +510,7 @@ test('navigation rail, shortcuts, focus, palette and repository context', async 
   await page.reload();
   await expect(rail).toHaveCSS('width', '56px');
   await page.keyboard.press('Control+k');
-  const search = page.getByPlaceholder('Search pages and actions…');
+  const search = page.getByPlaceholder('Search workspace…');
   await search.fill('diagnostics');
   await expect(page.getByRole('option', { name: 'Diagnostics' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -504,9 +536,12 @@ test('mobile drawer returns focus, filters actions and closes on navigation', as
   expect(result.violations.map(v => v.id)).toEqual([]);
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
+  await page.route('**/api/rexillar/search?**', route => route.fulfill({
+    json: { success: true, data: { messages: [], tasks: [], documents: [] } },
+  }));
   await page.keyboard.press('Control+k');
-  await page.getByPlaceholder('Search pages and actions…').fill('diagnostics');
-  await expect(page.getByText('No matching pages or actions.')).toBeVisible();
+  await page.getByPlaceholder('Search workspace…').fill('diagnostics');
+  await expect(page.getByText('No matching results.')).toBeVisible();
   await page.keyboard.press('Escape');
   await menu.click();
   await drawer.getByRole('link', { name: 'Documentation' }).click();
