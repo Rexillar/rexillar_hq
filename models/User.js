@@ -6,6 +6,8 @@ const UserSchema = new mongoose.Schema({
   primaryGoogleSubject: { type: String, unique: true, sparse: true, immutable: true, index: true },
   primaryGithubId: { type: String, unique: true, sparse: true, immutable: true, index: true },
   githubLogin: { type: String, trim: true, lowercase: true, index: true, default: '' },
+  githubOrgMembership: { type: String, enum: ['ACTIVE', 'INVITED', 'OUTSIDE', 'UNKNOWN'] },
+  githubOrgMembershipCheckedAt: Date,
   primaryEmail: { type: String, required: true, trim: true, lowercase: true },
   personalWorkspaceCreatedAt: Date,
   avatarUrl: String,

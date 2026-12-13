@@ -3,6 +3,7 @@ import dbConnect from '@/lib/mongodb';
 import { webhookValid, syncRexillarRepositories, REXILLAR_ORG } from '@/lib/rexillar';
 import WebhookDelivery from '@/models/WebhookDelivery';
 import WorkspaceMember from '@/models/WorkspaceMember';
+import User from '@/models/User';
 
 const repoEvents = new Set(['pull_request', 'issues', 'pull_request_review', 'repository']);
 const membershipEvents = new Set(['organization', 'membership']);
@@ -27,17 +28,27 @@ export async function POST(request) {
     const removed =
       (event === 'organization' && payload?.action === 'member_removed') ||
       (event === 'membership' && payload?.action === 'removed');
-    const login = String(payload?.membership?.user?.login || '').trim().toLowerCase();
-    if (removed && login) {
-      await WorkspaceMember.updateMany({ githubLogin: login }, { $set: { admissionStatus: 'REVOKED' } });
-    }
+    const subject = payload?.membership?.user;
+    const githubId = String(subject?.id || '');
+    const login = String(subject?.login || '').trim().toLowerCase();
+    let revoked = false;
     try {
+      if (removed && /^\d+$/.test(githubId)) {
+        const account = await User.findOne({ primaryGithubId:githubId }).select('_id').lean();
+        if (account) {
+          const result = await WorkspaceMember.updateMany({ userId:account._id }, { $set:{ admissionStatus:'REVOKED' } });
+          revoked = result.modifiedCount > 0;
+        }
+      } else if (removed && !githubId && login) {
+        const result = await WorkspaceMember.updateMany({ githubLogin:login }, { $set:{ admissionStatus:'REVOKED' } });
+        revoked = result.modifiedCount > 0;
+      }
       await WebhookDelivery.create({ deliveryId, event });
     } catch (error) {
       if (error.code === 11000) return NextResponse.json({ success: true, duplicate: true });
-      throw error;
+      return fail('Membership update failed. Redeliver this event.', 503);
     }
-    return NextResponse.json({ success: true, revoked: Boolean(removed && login) });
+    return NextResponse.json({ success: true, revoked });
   }
 
   const repo = payload?.repository;

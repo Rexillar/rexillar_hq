@@ -7,12 +7,14 @@ import Member from '@/models/WorkspaceMember';
 import Message from '@/models/TeamMessage';
 import State from '@/models/InboxState';
 import { readableRepositories } from '@/lib/repository-reads';
+import User from '@/models/User';
 
 vi.mock('@/lib/mongodb',()=>({default:vi.fn()}));
 vi.mock('@/lib/require-session',()=>({requireSession:async()=>({session:{userId:'u1'}})}));
 vi.mock('@/lib/rexillar',()=>({REXILLAR_ORG:'Rexillar',syncRexillarRepositories:vi.fn(),webhookValid:vi.fn()}));
 vi.mock('@/models/WebhookDelivery',()=>({default:{exists:vi.fn(),create:vi.fn()}}));
 vi.mock('@/models/WorkspaceMember',()=>({default:{findOne:vi.fn(),updateMany:vi.fn()}}));
+vi.mock('@/models/User',()=>({default:{findOne:vi.fn()}}));
 vi.mock('@/models/TeamMessage',()=>({default:{find:vi.fn(),distinct:vi.fn()}}));
 vi.mock('@/models/InboxState',()=>({default:{find:vi.fn(),updateOne:vi.fn()}}));
 vi.mock('@/lib/repository-reads',()=>({readableRepositories:vi.fn(),projectRepositoryFilter:vi.fn()}));
@@ -89,4 +91,14 @@ it('revokes removed organization members idempotently via webhook',async()=>{
   expect(res.status).toBe(200);
   expect(await res.json()).toMatchObject({success:true,revoked:true});
   expect(Member.updateMany).toHaveBeenCalledWith({githubLogin:'alice'},{$set:{admissionStatus:'REVOKED'}});
+});
+it('matches an organization removal by stable identity after a handle changes', async () => {
+  User.findOne.mockReturnValue({ select:()=>({ lean:async()=>({ _id:'linked-account' }) }) });
+  Member.updateMany.mockResolvedValue({modifiedCount:1});
+  const response = await POST(new Request('https://example.test/webhook',{method:'POST',headers:{
+    'x-github-delivery':'renamed-member','x-github-event':'organization','x-hub-signature-256':'signed'},
+    body:JSON.stringify({action:'member_removed',organization:{login:'Rexillar'},membership:{user:{id:42,login:'renamed'}}})}));
+  expect(response.status).toBe(200);
+  expect(User.findOne).toHaveBeenCalledWith({primaryGithubId:'42'});
+  expect(Member.updateMany).toHaveBeenCalledWith({userId:'linked-account'},{$set:{admissionStatus:'REVOKED'}});
 });
