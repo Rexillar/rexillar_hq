@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import WorkstreamRoom from '@/components/WorkstreamRoom';
 
-const validRooms = new Set(['triage', 'release', 'maintainers', 'contributors']);
+const validRooms = new Set(['reviews', 'triage', 'release', 'maintainers', 'contributors']);
 
 export default function HqRoomPage({ params }) {
   if (!validRooms.has(params.room)) notFound();

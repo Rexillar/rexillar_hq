@@ -1,6 +1,8 @@
 # Rexillar HQ delivery tracker
 
-Last updated: 2026-12-10
+[Current PRD issue list and release order](DAILY_WORKSPACE_BACKLOG.md) · 13 December 2026
+
+## Earlier delivery notes · 10 December 2026
 
 The target architecture is deliberately being delivered as connected vertical slices. A route or model is not counted complete unless it has a working authorization boundary and a usable workflow.
 
@@ -46,3 +48,4 @@ Issue #2 adds a pull-request check that installs dependencies from the lockfile,
 4. GitHub App installation-token implementation: replace the manually supplied token flow.
 5. Release/review data: only after check and review data are actually synchronized.
 - #9. The privacy page wraps long identifiers on narrow viewports.
+- **Issue #13** — `/hq/docs` Markdown Viewer (`components/MarkdownViewer.jsx`, `app/hq/docs/page.js`): Completed (`MD Viewer` + `Split` preview with tables, fenced code blocks, task checklists, and safe link sanitization).

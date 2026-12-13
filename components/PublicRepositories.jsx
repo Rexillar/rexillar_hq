@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { publicRepositories } from '@/lib/public-reader';
+import { LoadingRows } from './WorkspaceLoading';
 import AppShell from '@/components/AppShell';
 
 export default function PublicRepositories() {
@@ -12,25 +14,15 @@ export default function PublicRepositories() {
     const controller = new AbortController();
     async function load() {
       setError('');
-      const rows = [];
-      for (let page = 1; ; page++) {
-        const response = await fetch('https://api.github.com/orgs/Rexillar/repos?type=public&per_page=100&page=' + page, {
-          credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal
-        });
-        if (!response.ok) throw new Error('GitHub could not load the public repository list.');
-        const batch = await response.json();
-        rows.push(...batch.filter(repo => !repo.private && repo.owner.login.toLowerCase() === 'rexillar'));
-        if (batch.length < 100) break;
-      }
-      setRepos(rows);
+      const rows = await publicRepositories();
+      if (!controller.signal.aborted) setRepos(rows);
     }
     load().catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
   }, [attempt]);
   return <AppShell publicView><main className="space-y-6">
     <header><h1 className="text-2xl font-semibold">Explore Rexillar</h1><p className="text-zinc-400">Browse public repositories and find work to contribute to.</p></header>
-    <nav aria-label="Workspace"  className="flex flex-wrap gap-4 text-lime-300"><Link href="/personal">My Workspace</Link><Link href="/hq">Organization workspace</Link></nav>
-    {error ? <div role="alert">{error} <button className="underline" onClick={() => setAttempt(n => n + 1)}>Retry</button></div> : !repos ? <p role="status">Loading repositories…</p> : !repos.length ? <p>No public repositories yet.</p> :
+    {error ? <div role="alert">{error} <button className="underline" onClick={() => setAttempt(n => n + 1)}>Retry</button></div> : !repos ? <LoadingRows label="Loading repositories"/> : !repos.length ? <p>No public repositories yet.</p> :
     repos.map(repo => {
       const base = 'https://github.com/Rexillar/' + encodeURIComponent(repo.name);
       return <article key={repo.id} className="space-y-3 rounded-lg border border-white/10 p-5">

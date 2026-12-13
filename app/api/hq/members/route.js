@@ -1,3 +1,4 @@
+import { readableRepositories } from '@/lib/repository-reads';
 import { NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import dbConnect from '@/lib/mongodb';
@@ -18,12 +19,13 @@ export async function GET(request) {
     await dbConnect();
     const currentMember = await memberFor(session);
 
+    const readable = await readableRepositories(session, REXILLAR_ORG).catch(() => []);
     const [members, openTasks, openGitHub] = await Promise.all([
       WorkspaceMember.find().sort({ admissionStatus: 1, role: 1, updatedAt: -1 }).lean(),
       OrganizationTask.find({ organization: REXILLAR_ORG, status: { $nin: ['DONE', 'CANCELLED'] } })
         .select('ownerGithubLogin')
         .lean(),
-      GitHubRecord.find({ org: REXILLAR_ORG, state: 'open' })
+      GitHubRecord.find({ org: REXILLAR_ORG, state: 'open', repository: { $in: readable } })
         .select('assignees')
         .lean(),
     ]);
@@ -49,6 +51,7 @@ export async function GET(request) {
         _id: m._id,
         githubLogin: m.githubLogin || '',
         role: m.role,
+        isMentor: m.isMentor ?? (m.role === 'MENTOR'),
         admissionStatus: m.admissionStatus || 'PENDING',
         availability: m.availability || 'available',
         skills: m.optedInSkills || [],
@@ -70,7 +73,7 @@ export async function PATCH(request) {
     await dbConnect();
     const currentMember = await memberFor(session);
     if (currentMember.role !== 'ADMIN') {
-      return NextResponse.json({ success: false, error: 'Admin permission required to manage members.' }, { status: 403 });
+      return NextResponse.json({ success: false, error: 'Owner permission required to manage members.' }, { status: 403 });
     }
 
     const body = await request.json();
@@ -79,6 +82,7 @@ export async function PATCH(request) {
     }
 
     const update = {};
+    if (typeof body.isMentor === 'boolean') update.isMentor = body.isMentor;
     if (ROLES.has(body.role)) update.role = body.role;
     if (ADMISSION_STATES.has(body.admissionStatus)) {
       update.admissionStatus = body.admissionStatus;

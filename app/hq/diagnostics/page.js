@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import RepositorySelection from '@/components/RepositorySelection';
 import AppShell from '@/components/AppShell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -169,6 +170,7 @@ export default function DiagnosticsPage() {
             </section>
           </div>
         )}
+        <RepositorySelection />
       </main>
     </AppShell>
   );

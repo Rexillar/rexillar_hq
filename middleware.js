@@ -1,3 +1,4 @@
+import { signInPath } from '@/lib/workspace-destination';
 import { NextResponse } from 'next/server';
 // Keep the Edge middleware bundle limited to signed JWT primitives. Importing
 // jose's package root also pulls JWE decompression support that Edge does not
@@ -62,7 +63,7 @@ export async function middleware(request) {
   const session = await getValidSession(authCookie?.value);
   if (!session) {
     if (isApi) return NextResponse.json({ success: false, error: 'Authentication required' }, { status: 401 });
-    const loginUrl = new URL('/login', request.url);
+    const loginUrl = new URL(signInPath(pathname + request.nextUrl.search), request.url);
     return NextResponse.redirect(loginUrl);
   }
 

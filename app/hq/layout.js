@@ -1,2 +1,2 @@
 import WorkspaceReadBoundary from '@/components/WorkspaceReadBoundary';
-export default function HqLayout({ children }) { return <WorkspaceReadBoundary>{children}</WorkspaceReadBoundary>; }
+export default function HqLayout({ children }) { return <WorkspaceReadBoundary persistent>{children}</WorkspaceReadBoundary>; }

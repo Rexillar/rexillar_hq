@@ -1,25 +1,67 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import AppShell from './AppShell';
+import { signInPath } from '@/lib/workspace-destination';
+import { usePathname, useRouter } from 'next/navigation';
 import PublicWorkstation from './PublicWorkstation';
 import PublicRepositories from './PublicRepositories';
 
+import { WorkspaceAccess } from './WorkspaceAccess';
+import WorkspaceLoading from './WorkspaceLoading';
+import { publicRepositories } from '@/lib/public-reader';
+
+const titles = { architecture: 'Architecture', git: 'Git history', docs: 'Documentation', projects: 'Projects', members: 'Community', team: 'Team', room: 'Discussion', rexillar: 'My Work', knowledge: 'Knowledge', delivery: 'Delivery' };
 const byRoute = { architecture: 'architecture', git: 'git', docs: 'docs', knowledge: 'docs', impact: 'pulls', triage: 'issues', release: 'releases', delivery: 'releases', members: 'contributors', planner: 'issues', decisions: 'docs', room: 'issues', team: 'contributors' };
 
-export default function WorkspaceReadBoundary({ children, publicSection }) {
+export default function WorkspaceReadBoundary({ children, persistent, publicSection }) {
+  const router = useRouter();
   const pathname = usePathname();
+  const direct = pathname === '/hq/room/reviews' || pathname === '/hq/home';
+  const [manage, setManage] = useState(false);
   const [mode, setMode] = useState('loading');
+  const [attempt, setAttempt] = useState(0);
+  const [problem, setProblem] = useState('');
   useEffect(() => {
+    if (direct) {
+      setMode('loading');
+      setProblem('');
+      return;
+    }
     const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    let mounted = true;
+    // Start independent public work without waiting for the membership round trip.
+    publicRepositories().catch(() => {});
     fetch('/api/hq/access', { cache: 'no-store', signal: controller.signal })
-      .then(async r => r.ok && (await r.json()).admitted === true)
-      .then(admitted => { if (!controller.signal.aborted) setMode(admitted ? 'organization' : 'public'); })
-      .catch(() => { if (!controller.signal.aborted) setMode('public'); });
-    return () => controller.abort();
-  }, []);
-  if (mode === 'loading') return <p className="p-6 text-zinc-400" role="status">Opening workspace…</p>;
-  if (mode === 'organization') return children;
-  const section = publicSection || byRoute[pathname.split('/')[2] || pathname.split('/')[1]];
-  return section ? <PublicWorkstation key={section} section={section} /> : <PublicRepositories />;
+      .then(async response => {
+        if (!mounted) return;
+        if (response.status === 401) {
+          router.replace(signInPath(location.pathname + location.search));
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const { admitted, canManage } = await response.json();
+        if (typeof admitted !== 'boolean') throw new Error();
+        if (mounted) setManage(canManage);
+        if (mounted) setMode(admitted ? 'organization' : 'public');
+      })
+      .catch(() => {
+        if (mounted) setProblem('Couldn’t check your access. Check your connection and retry.');
+      })
+      .finally(() => clearTimeout(timer));
+    return () => { mounted = false; clearTimeout(timer); controller.abort(); };
+  }, [direct, attempt, router]);
+
+  const frame = content => persistent ?
+    <WorkspaceAccess.Provider value={direct ? null : {admitted:mode === 'organization', canManage:manage}}>
+      <AppShell persistent wide publicView={!direct && mode === 'public'}>{content}</AppShell>
+    </WorkspaceAccess.Provider> : content;
+  if (direct) return frame(children);
+  const key = pathname.split('/')[2] || pathname.split('/')[1];
+  if (mode === 'loading') return frame(<WorkspaceLoading title={titles[key] || 'Rexillar'} problem={problem}
+    retry={() => { setProblem(''); setAttempt(n => n + 1); }}/>);
+  if (mode === 'organization') return frame(<WorkspaceAccess.Provider value={{admitted:true,canManage:manage}}>{children}</WorkspaceAccess.Provider>);
+  const section = publicSection || byRoute[key];
+  return frame(section ? <PublicWorkstation key={section} section={section} /> : <WorkspaceAccess.Provider value={{ admitted: false }}><PublicRepositories /></WorkspaceAccess.Provider>);
 }

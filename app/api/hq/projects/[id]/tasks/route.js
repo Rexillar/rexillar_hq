@@ -1,4 +1,5 @@
-import { projectRepositoryFilter, readableRepositories } from '@/lib/repository-reads';
+import { projectScope } from '@/lib/project-reads';
+import { projectRepositoryFilter } from '@/lib/repository-reads';
 import mongoose from 'mongoose';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
@@ -14,14 +15,14 @@ const validId = value => mongoose.isValidObjectId(value);
 const validGitHubUrl = value => !value || /^https:\/\/github\.com\/Rexillar\//i.test(value);
 
 async function projectFor(id, session) {
-  const allowed = await readableRepositories(session, REXILLAR_ORG);
+  const allowed = (await projectScope(session, REXILLAR_ORG)).repositories;
   return OrganizationProject.findOne({ _id: id, organization: REXILLAR_ORG, ...projectRepositoryFilter(allowed) }).lean();
 }
 
 export async function GET(request, { params }) {
   const { session, response } = await requireSession(request); if (response) return response;
   if (!validId(params.id)) return NextResponse.json({ success: false, error: 'Project not found.' }, { status: 404 });
-  try { await dbConnect(); const [member, project] = await Promise.all([memberFor(session), projectFor(params.id, session)]); if (!project) return NextResponse.json({ success: false, error: 'Project not found.' }, { status: 404 }); const tasks = await OrganizationTask.find({ organization: REXILLAR_ORG, projectId: params.id }).sort({ status: 1, priority: 1, updatedAt: -1 }).lean(); return NextResponse.json({ success: true, data: tasks, member: { role: member.role, githubLogin: member.githubLogin } }); } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: 500 }); }
+  try { await dbConnect(); const [member, project] = await Promise.all([memberFor(session), projectFor(params.id, session)]); if (!project) return NextResponse.json({ success: false, error: 'Project not found.' }, { status: 404 }); const tasks = await OrganizationTask.find({ organization: REXILLAR_ORG, projectId: params.id }).sort({ status: 1, priority: 1, updatedAt: -1 }).lean(); return NextResponse.json({ success: true, data: tasks, member: { role: member.role, githubLogin: member.githubLogin } }); } catch (error) { return NextResponse.json({ success: false, error: error.message }, { status: error.status || 500 }); }
 }
 
 export async function POST(request, { params }) {

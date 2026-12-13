@@ -41,4 +41,5 @@ jobs:
       - name: Run Playwright E2E and axe-core checks
         env:
           SESSION_SECRET: 'ci-placeholder-session-secret-32chars'
-        run: npx playwright test
+          REVIEW_TEST_KEY: 'ci-placeholder-session-secret-32chars'
+        run: npx playwright test --workers=2

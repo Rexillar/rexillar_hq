@@ -1,0 +1,33 @@
+.header { border-bottom:1px solid #ffffff12; background:#0c0d0ff5; }
+.header nav,.hero { width:min(1260px,90%); margin:auto; display:flex; align-items:center; }
+.header nav { height:78px; justify-content:space-between; gap:12px; }
+.header a,.copy a { display:inline-flex; align-items:center; gap:6px; font-size:14px; font-weight:550; text-decoration:none; }
+.links { display:flex; gap:34px; color:#bec0c6; }
+.links a:hover,.copy a:hover { color:var(--accent); }
+.open { background:var(--accent); color:#101112; min-height:44px; border-radius:11px; padding:0 17px; }
+.open:hover { background:#d4ff66; color:#101112; }
+.hero { display:grid; grid-template-columns: .85fr 1.3fr; padding:clamp(64px,8vw,130px) 0; gap:5%; isolation:isolate; }
+.hero>* { min-width:0; }
+.copy p { display:flex; align-items:center; gap:9px; color:#c5c8ce; font:12px monospace; letter-spacing:.09em; text-transform:uppercase; margin-bottom:25px; }
+.copy svg,.copy em { color:var(--accent); font-style:normal; }
+.copy h1 { font-size:clamp(44px,5.35vw,78px); line-height:1.03; font-weight:650; letter-spacing:-.067em; margin:0; }
+.copy div { color:#b3b6be; font-size:clamp(17px,1.3vw,20px); line-height:1.6; max-width:410px; margin:24px 0; }
+.copy a { min-height:46px; }
+.copy a:first-of-type { padding:0 17px; margin-right:18px; border-radius:11px; background:#ffffff09; border:1px solid #ffffff29; }
+.copy a:last-child { font-size:13px; text-decoration:underline; text-underline-offset:5px; text-decoration-color:#ffffff40; }
+.preview { position:relative; }
+.preview:before { content:""; position:absolute; inset:-15% -4%; z-index:-1; background:radial-gradient(#c3ff373b 1px,transparent 1px) 0 0/17px 17px,radial-gradient(ellipse,#baff0026,transparent 72%); mask-image:radial-gradient(ellipse,#000 54%,transparent 76%); }
+@media(max-width:1050px){
+  .hero { grid-template-columns:100%; gap:44px; max-width:740px; }
+  .copy h1 { font-size:clamp(42px,10.7vw,76px); }
+  .copy div { max-width:540px; }
+}
+@media(max-width:760px){
+  .links { display:none; }
+  .header nav { height:68px; }
+  .header img { width:clamp(98px,30vw,142px); }
+  .open { padding:0 12px; }
+  .hero { padding:48px 0; gap:32px; }
+  .copy div { margin:19px 0; }
+  .copy a:first-of-type { margin-right:10px; padding:0 11px; }
+}

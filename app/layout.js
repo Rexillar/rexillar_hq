@@ -1,6 +1,8 @@
 import { Inter, JetBrains_Mono } from 'next/font/google';
 import { Toaster } from 'sonner';
 import './globals.css';
+import './mobile-workspace.css';
+import './navigation.css';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -15,13 +17,15 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata = {
-  title: 'Rexillar HQ — Engineering operations infrastructure',
+  title: 'REXILLAR HQ — GitHub reviews and team collaboration',
   description: 'Coordinate issues, decisions and releases in one workspace connected to GitHub.',
 };
 
 export const viewport = {
   width: 'device-width',
   initialScale: 1,
+  interactiveWidget: 'resizes-content',
+  viewportFit: 'cover',
   themeColor: '#101113',
 };
 
@@ -29,7 +33,6 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <head>
-        <link rel="icon" type="image/png" sizes="512x512" href="/Rexillar-R-Monogram.png?v=2" />
         <link rel="apple-touch-icon" sizes="512x512" href="/Rexillar-R-Monogram.png?v=2" />
         <link rel="manifest" href="/manifest.json" />
         <meta name="apple-mobile-web-app-capable" content="yes" />

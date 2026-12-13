@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, m } from 'motion/react';
+import { Button } from '@/components/ui/button';
 import { Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -246,6 +247,7 @@ export default function ProjectTaskPanel({ projectId }) {
               </div>
               <form onSubmit={create}>
                 <label>Assign to GitHub username<input className="input" value={form.assignee || ''} placeholder="Yourself" onChange={e => setForm(current => ({ ...current, assignee: e.target.value }))} /></label>
+                {login && <Button type="button" size="sm" variant="secondary" onClick={() => setForm(current => ({...current, assignee:login}))}>Assign to me (@{login})</Button>}
                 <label>
                   Task title
                   <input
@@ -348,13 +350,31 @@ export default function ProjectTaskPanel({ projectId }) {
                     onChange={e => setSelectedTask(curr => ({ ...curr, title: e.target.value }))}
                   />
                 </label>
+                {canManage && (
+                  <label>
+                    HQ owner (GitHub login)
+                    <input
+                      className="input"
+                      placeholder="Leave blank to unassign"
+                      disabled={savingDetail}
+                      value={selectedTask.ownerGithubLogin || ''}
+                      onChange={e => setSelectedTask(curr => ({ ...curr, ownerGithubLogin: e.target.value }))}
+                    />
+                  </label>
+                )}
+                {canManage && login && selectedTask.ownerGithubLogin !== login && (
+                  <Button type="button" size="sm" variant="secondary" disabled={savingDetail}
+                    onClick={() => setSelectedTask(current => ({...current, ownerGithubLogin:login}))}>
+                    Assign to me (@{login})
+                  </Button>
+                )}
                 <label>
                   Status
                   <select
                     className="input"
                     disabled={!canManage}
                     value={selectedTask.status}
-                    onChange={e => updateTask(selectedTask._id, { status: e.target.value })}
+                    onChange={e => setSelectedTask(curr => ({ ...curr, status: e.target.value }))}
                   >
                     {Object.entries(labels).map(([value, label]) => (
                       <option key={value} value={value}>{label}</option>
@@ -367,7 +387,7 @@ export default function ProjectTaskPanel({ projectId }) {
                     className="input"
                     disabled={!canManage}
                     value={selectedTask.priority}
-                    onChange={e => updateTask(selectedTask._id, { priority: e.target.value })}
+                    onChange={e => setSelectedTask(curr => ({ ...curr, priority: e.target.value }))}
                   >
                     <option value="URGENT">Urgent</option>
                     <option value="HIGH">High</option>
@@ -409,7 +429,16 @@ export default function ProjectTaskPanel({ projectId }) {
                     onClick={() =>
                       updateTask(
                         selectedTask._id,
-                        { title: selectedTask.title, description: selectedTask.description || '' },
+                        {
+                          title: selectedTask.title,
+                          description: selectedTask.description || '',
+                          status: selectedTask.status,
+                          priority: selectedTask.priority,
+                          updatedAt: selectedTask.updatedAt,
+                          ...(selectedTask.ownerGithubLogin !== tasks.find(t => t._id === selectedTask._id)?.ownerGithubLogin
+                            ? { ownerGithubLogin: selectedTask.ownerGithubLogin }
+                            : {}),
+                        },
                         { closeDrawer: true },
                       )
                     }

@@ -1,7 +1,7 @@
 {
-  "name": "Rexillar HQ",
-  "short_name": "REXILLAR",
-  "start_url": "/",
+  "name": "REXILLAR HQ",
+  "short_name": "REXILLAR HQ",
+  "start_url": "/hq/home",
   "display": "standalone",
   "background_color": "#101214",
   "theme_color": "#101214",

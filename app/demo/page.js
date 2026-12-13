@@ -3,30 +3,30 @@ import DemoWorkspace from '@/components/DemoWorkspace';
 import Logo from '@/components/Logo';
 
 export const metadata = {
-  title: 'Rexillar HQ — Interactive Demo',
-  description: 'Read-only deterministic simulation of Rexillar HQ project execution.',
+  title: 'REXILLAR HQ — Interactive Demo',
+  description: 'Read-only deterministic simulation of REXILLAR HQ project execution.',
 };
 
 export default function DemoPage() {
   return (
     <div className="demo-page">
       <header className="demo-header">
-        <Link href="/" aria-label="Rexillar HQ home">
+        <Link href="/" aria-label="REXILLAR HQ home">
           <Logo size="md" subtitle="Demo workspace" />
         </Link>
         <div>
-          <span>ISOLATED SIMULATION</span>
-          <Link href="/login" className="site-button site-button-primary">
-            Sign in with GitHub
+          <span>Sample data</span>
+          <Link href="/hq/home" className="site-button site-button-primary">
+            Open HQ
           </Link>
         </div>
       </header>
 
       <section className="demo-hero">
-        <p className="site-eyebrow">REXILLAR HQ · DETERMINISTIC SIMULATION</p>
-        <h1>Explore the engineering workstation without a database.</h1>
+        <p className="site-eyebrow">REXILLAR HQ · ISOLATED PRODUCT DEMO</p>
+        <h1>Explore a sample project.</h1>
         <p>
-          Switch between sample Rexillar projects, filter internal execution tasks, and inspect repository links using local fixture data.
+          Switch projects, filter tasks and inspect repository links. Nothing here changes your work.
         </p>
       </section>
 

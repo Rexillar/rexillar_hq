@@ -1,12 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, ListChecks, StickyNote } from 'lucide-react';
+import { LockKeyhole, ExternalLink, ListChecks, StickyNote, Plus, Check, X, Link2 } from 'lucide-react';
 import { toast } from 'sonner';
 import AppShell from '@/components/AppShell';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import * as Dialog from '@radix-ui/react-dialog';
+import SheetGrip from '@/components/SheetGrip';
 
 const statuses = {
   TODO: 'Todo',
@@ -36,7 +35,7 @@ function githubLink(value) {
   }
 }
 
-function PrivatePanel({ title, subtitle, icon: Icon, endpoint, isNotes = false }) {
+function PrivatePanel({ active, open, setOpen, endpoint, isNotes = false }) {
   const [items, setItems] = useState(null);
   const [draft, setDraft] = useState('');
   const [link, setLink] = useState('');
@@ -74,6 +73,7 @@ function PrivatePanel({ title, subtitle, icon: Icon, endpoint, isNotes = false }
       taskCapture.current = null;
       setDraft('');
       setLink('');
+      setOpen(false);
       toast.success(isNotes ? 'Private note saved' : 'Private task added');
     } catch (error) {
       toast.error(error.message);
@@ -92,7 +92,7 @@ function PrivatePanel({ title, subtitle, icon: Icon, endpoint, isNotes = false }
         ...(status !== 'DONE' && { completedAt: null }),
       });
       setItems(current => current.map(item => (item._id === saved._id ? saved : item)));
-      toast.success('Task status updated');
+      toast.success(status === 'DONE' ? 'Task completed' : 'Task status updated');
     } catch (error) {
       toast.error(error.message);
       setFailure(error.message);
@@ -101,155 +101,88 @@ function PrivatePanel({ title, subtitle, icon: Icon, endpoint, isNotes = false }
     }
   }
 
-  return (
-    <Card aria-labelledby={isNotes ? 'private-notes' : 'private-tasks'}>
-      <CardHeader>
-        <div>
-          <CardTitle id={isNotes ? 'private-notes' : 'private-tasks'} className="flex items-center gap-2">
-            <Icon size={16} className="text-[#C8F65D]" aria-hidden="true" /> {title}
-          </CardTitle>
-          <CardDescription>{subtitle}</CardDescription>
-        </div>
-        <Badge tone="neutral">Owner-only</Badge>
-      </CardHeader>
-
-      <CardContent className="space-y-4">
-        {failure && (
-          <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300" role="alert">
-            {failure}
-          </p>
-        )}
-
-        {items === null ? (
-          failure ? (
-            <Button variant="secondary" size="sm" onClick={() => { setFailure(''); setAttempt(c => c + 1); }}>
-              Retry
-            </Button>
-          ) : (
-            <div className="space-y-2">
-              <div className="hq-skeleton" />
-              <div className="hq-skeleton" />
-            </div>
-          )
-        ) : (
-          <>
-            <form id={isNotes ? 'new-note' : 'new-task'} onSubmit={create} className="space-y-3">
-              <label className="block space-y-1.5 text-xs text-zinc-400">
-                <span>{isNotes ? 'New note' : 'New task'}</span>
-                {isNotes ? (
-                  <textarea
-                    className="w-full rounded-lg border border-white/[0.1] bg-[#0C0D10] p-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#C8F65D]"
-                    rows={3}
-                    required
-                    maxLength={4000}
-                    value={draft}
-                    onChange={event => setDraft(event.target.value)}
-                    placeholder="Capture a private engineering note…"
-                  />
-                ) : (
-                  <input
-                    className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#0C0D10] px-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#C8F65D]"
-                    required
-                    maxLength={240}
-                    value={draft}
-                    onChange={event => setDraft(event.target.value)}
-                    placeholder="Add a private follow-up task…"
-                  />
-                )}
-              </label>
-              {isNotes && (
-                <label className="block space-y-1.5 text-xs text-zinc-400">
-                  <span>GitHub link (optional)</span>
-                  <input
-                    className="h-9 w-full rounded-lg border border-white/[0.1] bg-[#0C0D10] px-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-[#C8F65D]"
-                    type="url"
-                    value={link}
-                    onChange={event => setLink(event.target.value)}
-                    placeholder="https://github.com/Rexillar/..."
-                  />
-                </label>
-              )}
-              <Button type="submit" variant="primary" size="sm" disabled={pending !== null || !draft.trim()}>
-                {isNotes ? 'Save note' : 'Add task'}
-              </Button>
-            </form>
-
-            {items.length === 0 ? (
-              <p className="py-4 text-xs text-zinc-500">No {title.toLowerCase()} yet.</p>
-            ) : (
-              <ul className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
-                {items.map(item => (
-                  <li key={item._id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-                    {isNotes ? (
-                      <div className="min-w-0 flex-1">
-                        <p className="whitespace-pre-wrap text-zinc-200">{item.text}</p>
-                        {githubLink(item.githubUrl) && (
-                          <a
-                            href={githubLink(item.githubUrl)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#C8F65D] hover:underline"
-                          >
-                            Open GitHub link <ExternalLink size={12} />
-                          </a>
-                        )}
-                      </div>
-                    ) : (
-                      <>
-                        <strong className="min-w-0 flex-1 font-medium text-zinc-200">{item.name}</strong>
-                        <select
-                          className="h-8 rounded-md border border-white/[0.1] bg-[#0C0D10] px-2 text-xs text-zinc-200"
-                          value={item.status}
-                          aria-label={'Status for ' + item.name}
-                          disabled={pending !== null}
-                          onChange={event => updateStatus(item, event.target.value)}
-                        >
-                          {Object.entries(statuses).map(([value, label]) => (
-                            <option key={value} value={value}>{label}</option>
-                          ))}
-                        </select>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
-  );
+  const label = isNotes ? 'note' : 'task';
+  const Icon = isNotes ? StickyNote : ListChecks;
+  if (!active) return null;
+  return <section aria-label={isNotes ? 'Notes' : 'Tasks'}>
+    {!open && failure && <p role="alert" className="rx-muted">{failure} <button className="rx-link" onClick={() => { setFailure(''); setAttempt(n => n + 1); }}>Retry</button></p>}
+    {!items && !failure && <div className="rx-loading" role="status" aria-label="Loading personal items"><i/><i/></div>}
+    {items?.length === 0 && <div className="rx-empty">
+      <div className="rx-paper" aria-hidden="true"><Icon size={26}/><i/><i/></div>
+      <h2>{isNotes ? 'Keep a thought for later' : 'What’s your next step?'}</h2>
+      <p>{isNotes ? 'Save a decision or a useful GitHub link here.' : 'Save a follow-up for your next review.'}</p>
+      <button className="rx-link" onClick={() => setOpen(true)}>Create your first {label}</button>
+    </div>}
+    {items?.map(item => isNotes ? <article key={item._id} className="rx-note">
+      {item.createdAt && <time>{new Date(item.createdAt).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' })}</time>}
+      <p>{item.text}</p>
+      {githubLink(item.githubUrl) && <a href={githubLink(item.githubUrl)} className="rx-link" target="_blank" rel="noreferrer">Open on GitHub <ExternalLink size={14}/></a>}
+    </article> : <div className="rx-row rx-task" key={item._id}>
+      <button role="checkbox" aria-checked={item.status === 'DONE'} aria-label={item.name} disabled={!!pending}
+        onClick={() => updateStatus(item, item.status === 'DONE' ? 'TODO' : 'DONE')}><span>{item.status === 'DONE' && <Check size={15}/>}</span></button>
+      <span>{item.name}</span>
+      <select aria-label={'Status for ' + item.name} disabled={!!pending} value={item.status} onChange={e => updateStatus(item, e.target.value)}>
+        {Object.entries(statuses).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+      </select>
+    </div>)}
+    <Dialog.Root open={open} onOpenChange={next => { if (!pending) setOpen(next); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="rx-overlay"/>
+        <Dialog.Content className="rx-sheet">
+          <SheetGrip dismiss={() => { if (!pending) setOpen(false); }}/>
+          <div className="rx-between"><Dialog.Title>New {label}</Dialog.Title><Dialog.Close aria-label="Close editor" disabled={!!pending}><X size={19}/></Dialog.Close></div>
+          <Dialog.Description>Only you can see this {label}.</Dialog.Description>
+          <form onSubmit={create}>
+            {isNotes ? <>
+              <textarea disabled={!!pending} autoFocus aria-label="Note" placeholder="Write a note…" rows={5} maxLength={4000} value={draft} onChange={e => setDraft(e.target.value)}/>
+              <label htmlFor="note-url"><Link2 size={16}/>GitHub link (optional)</label>
+              <input id="note-url" type="url" aria-label="GitHub link" placeholder="https://github.com/…" value={link} onChange={e => setLink(e.target.value)}/>
+            </> : <input disabled={!!pending} autoFocus aria-label="Task" placeholder="What needs doing?" maxLength={240} value={draft} onChange={e => setDraft(e.target.value)}/>}
+            {failure && <p role="alert">{failure}</p>}
+            <button className="rx-primary" disabled={!items || !!pending || !draft.trim()}>{pending ? 'Saving…' : isNotes ? 'Save note' : 'Add task'}</button>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  </section>;
 }
 
 export default function PersonalPage() {
-  return (
-    <AppShell>
-      <main className="space-y-6">
-        <header className="border-b border-white/[0.07] pb-5">
-          <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-            REXILLAR PERSONAL · PRIVATE EXECUTION
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-100">Personal</h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Owner-isolated private tasks and notes. Never shared with organization feeds or GitHub.
-          </p>
-        </header>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <PrivatePanel
-            title="Tasks"
-            subtitle="Private checklist and follow-ups"
-            endpoint="/api/tasks"
-            icon={ListChecks}
-          />
-          <PrivatePanel
-            title="Notes"
-            subtitle="Private scratchpad with optional GitHub links"
-            endpoint="/api/personal/notes"
-            icon={StickyNote}
-            isNotes
-          />
-        </div>
-      </main>
-    </AppShell>
-  );
+  const [notes, setNotes] = useState(false);
+  const [open, setOpen] = useState(false);
+  const swipe = useRef(null);
+  useEffect(() => {
+    function capture() {
+      if (location.hash === '#new-task') {
+        setNotes(false);
+        setOpen(true);
+        history.replaceState(history.state, '', location.pathname + location.search);
+      }
+    }
+    capture();
+    window.addEventListener('hashchange', capture);
+    return () => window.removeEventListener('hashchange', capture);
+  }, []);
+  return <AppShell><main className="rx-page rx-private"
+    onTouchStart={event => {
+      swipe.current = !open && event.touches.length === 1 && !event.target.closest('button,select,input,textarea,a') ? event.touches[0] : null;
+    }}
+    onTouchEnd={event => {
+      if (!swipe.current || open) return;
+      const dx = event.changedTouches[0].clientX - swipe.current.clientX;
+      const dy = event.changedTouches[0].clientY - swipe.current.clientY;
+      swipe.current = null;
+      if (Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 2) setNotes(dx < 0);
+    }}>
+    <header className="rx-between rx-private-head">
+      <div><h1>Personal</h1><p><LockKeyhole size={13}/>Only you can see this</p></div>
+      <button className="rx-primary" onClick={() => setOpen(true)}><Plus size={18}/>New {notes ? 'note' : 'task'}</button>
+    </header>
+    <div className="rx-tabs">
+      <button aria-pressed={!notes} onClick={() => setNotes(false)}><ListChecks size={18}/>Tasks</button>
+      <button aria-pressed={notes} onClick={() => setNotes(true)}><StickyNote size={17}/>Notes</button>
+    </div>
+    <PrivatePanel active={!notes} open={open} setOpen={setOpen} endpoint="/api/tasks"/>
+    <PrivatePanel active={notes} open={open} setOpen={setOpen} endpoint="/api/personal/notes" isNotes/>
+  </main></AppShell>;
 }

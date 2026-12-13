@@ -31,12 +31,12 @@ export async function GET(request) {
         await syncRexillarRepositories(activeOrg);
         syncMode = 'auto-synced';
       } catch {
-        // Keep cached empty state if GitHub public API is unreachable or rate-limited.
+        syncMode = 'failed';
       }
     }
 
     const p = new URL(request.url).searchParams;
-    const q = { org: activeOrg, kind: p.get('kind') || 'issue', state: 'open' };
+    const q = { org: activeOrg, kind: p.get('kind') || { $in: ['issue', 'pull'] }, state: 'open' };
     for (const key of ['repository', 'milestone']) {
       if (p.get(key)) q[key] = p.get(key);
     }
@@ -61,6 +61,8 @@ export async function GET(request) {
     return NextResponse.json({
       success: true,
       role: member.role,
+      currentLogin: member.githubLogin || session.githubLogin || '',
+      readableCount: readable.length,
       data: records.map(r => ({
         ...r,
         recommendation: { reason: reasons(r), rank: r.assignees?.length ? 2 : 1 },

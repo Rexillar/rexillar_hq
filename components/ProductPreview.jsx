@@ -10,11 +10,11 @@ import {
 } from '@/lib/demo-fixtures';
 
 const STATIONS = [
-  { id: 'queue', label: 'Command Queue', url: 'rexillar.app/hq' },
-  { id: 'git', label: 'Git DAG', url: 'rexillar.app/hq/git' },
-  { id: 'architecture', label: 'Architecture', url: 'rexillar.app/hq/architecture' },
-  { id: 'impact', label: 'Change Impact', url: 'rexillar.app/hq/impact' },
-  { id: 'docs', label: 'Git Docs', url: 'rexillar.app/hq/docs' },
+  { id: 'queue', label: 'Command Queue', url: 'REXILLAR HQ / workspace' },
+  { id: 'git', label: 'Git DAG', url: 'REXILLAR HQ / workspace/git' },
+  { id: 'architecture', label: 'Architecture', url: 'REXILLAR HQ / workspace/architecture' },
+  { id: 'impact', label: 'Change Impact', url: 'REXILLAR HQ / workspace/impact' },
+  { id: 'docs', label: 'Git Docs', url: 'REXILLAR HQ / workspace/docs' },
 ];
 
 const QUEUE_ISSUES = [
@@ -23,7 +23,7 @@ const QUEUE_ISSUES = [
     title: 'Require explicit workspace admission & verify RBAC',
     owner: '@mohitrajsinh',
     state: 'ready',
-    repo: 'Rexillar/rexillar_app',
+    repo: 'Rexillar/rexillar_hq',
     room: '# maintainers',
     summary: 'OAuth identity is decoupled from workspace admission; pending and revoked members are blocked server-side.',
   },
@@ -32,7 +32,7 @@ const QUEUE_ISSUES = [
     title: 'Git-native /docs PR publishing & path guard',
     owner: '@mohitrajsinh',
     state: 'review',
-    repo: 'Rexillar/rexillar_app',
+    repo: 'Rexillar/rexillar_hq',
     room: '# release',
     summary: 'Markdown drafts open branches and PRs into /docs with CODEOWNERS and path traversal protection.',
   },
@@ -41,7 +41,7 @@ const QUEUE_ISSUES = [
     title: 'Connect Change Impact Station to 7-layer graph',
     owner: 'unassigned',
     state: 'triage',
-    repo: 'Rexillar/rexillar_app',
+    repo: 'Rexillar/rexillar_hq',
     room: '# triage',
     summary: 'Map commit & PR diffs to affected architecture nodes, doc drift candidates, and CI checks.',
   },
@@ -52,7 +52,7 @@ function StationMockBody({ stationId, selectedIssue, setSelectedIssue, compact }
     return (
       <div className="space-y-2 p-3 text-left text-xs">
         <div className="flex items-center justify-between border-b border-white/[0.08] pb-2">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">Rexillar/rexillar_app · Commit DAG</span>
+          <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">Rexillar/rexillar_hq · Commit DAG</span>
           <span className="rounded bg-[#C8F65D]/15 px-2 py-0.5 font-mono text-[10px] text-[#C8F65D]">48 commits</span>
         </div>
         {demoGitCommits.map((c, idx) => (
@@ -169,7 +169,7 @@ function StationMockBody({ stationId, selectedIssue, setSelectedIssue, compact }
         </header>
         <div className="preview-toolbar">
           <span>Open work</span>
-          <span>Rexillar/rexillar_app</span>
+          <span>Rexillar/rexillar_hq</span>
           <span>Owner</span>
         </div>
         <div className="preview-list">
@@ -245,7 +245,7 @@ export default function ProductPreview({ compact = false, station = 'queue' }) {
       <MotionConfig reducedMotion="user">
         <figure
           className={`product-preview w-full max-w-full min-w-0 overflow-hidden ${compact ? 'product-preview-compact' : ''}`}
-          aria-label={`Rexillar HQ ${currentMeta.label} mock screenshot`}
+          aria-label={`REXILLAR HQ ${currentMeta.label} mock screenshot`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#0B0C10] px-3 py-2">
             <div className="flex items-center gap-1.5">

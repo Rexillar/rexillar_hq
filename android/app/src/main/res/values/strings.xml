@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">REXILLAR</string>
-    <string name="title_activity_main">REXILLAR</string>
+    <string name="app_name">REXILLAR HQ</string>
+    <string name="title_activity_main">REXILLAR HQ</string>
     <string name="package_name">me.mohitrajsinh.ops</string>
 </resources>

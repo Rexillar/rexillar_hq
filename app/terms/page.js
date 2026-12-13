@@ -1,8 +1,8 @@
 import Link from 'next/link';
 
 export const metadata = {
-  title: 'Terms of Service | Rexillar HQ',
-  description: 'Terms of Service for Rexillar HQ.',
+  title: 'Terms of Service | REXILLAR HQ',
+  description: 'Terms of Service for REXILLAR HQ.',
 };
 
 const sectionStyle = { marginTop: 28 };
@@ -10,18 +10,18 @@ const sectionStyle = { marginTop: 28 };
 export default function TermsPage() {
   return (
     <main className="mx-auto max-w-[820px] px-6 py-14 text-zinc-200 leading-relaxed">
-      <Link href="/login" className="text-sm text-[#C8F65D] hover:underline">← Back to Rexillar HQ</Link>
+      <Link href="/login" className="text-sm text-[#C8F65D] hover:underline">← Back to REXILLAR HQ</Link>
       <h1 className="mt-6 mb-2 text-3xl font-semibold text-zinc-100">Terms of Service</h1>
       <p className="text-sm text-zinc-400">Effective date: December 10, 2026</p>
       <p className="mt-4 text-sm text-zinc-300">
-        These Terms govern your use of Rexillar HQ. By signing in or accessing a Rexillar workspace, you agree to these Terms
+        These Terms govern your use of REXILLAR HQ. By signing in or accessing a Rexillar workspace, you agree to these Terms
         and the <Link href="/privacy" className="text-[#C8F65D] hover:underline">Privacy Policy</Link>.
       </p>
 
       <section style={sectionStyle}>
         <h2 className="text-lg font-semibold text-zinc-100">Service scope</h2>
         <p className="mt-2 text-sm text-zinc-300">
-          Rexillar HQ provides an engineering operations workstation connected to GitHub repositories. GitHub remains the
+          REXILLAR HQ provides an engineering operations workstation connected to GitHub repositories. GitHub remains the
           authoritative source for repository code, issues, pull requests, and published documentation.
         </p>
       </section>
@@ -46,7 +46,7 @@ export default function TermsPage() {
       <section style={sectionStyle}>
         <h2 className="text-lg font-semibold text-zinc-100">Disclaimer &amp; contact</h2>
         <p className="mt-2 text-sm text-zinc-300">
-          Rexillar HQ is provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis. Questions regarding these Terms
+          REXILLAR HQ is provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis. Questions regarding these Terms
           may be raised at{' '}
           <a href="https://github.com/Rexillar/rexillar_app" target="_blank" rel="noreferrer" className="text-[#C8F65D] hover:underline">
             github.com/Rexillar/rexillar_app

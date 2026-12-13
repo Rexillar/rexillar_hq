@@ -1,10 +1,10 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { m } from 'motion/react';
 import { ExternalLink, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
+import WorkspaceLoading from '@/components/WorkspaceLoading';
 import WorkspaceReadBoundary from '@/components/WorkspaceReadBoundary';
 import PublicRepositories from '@/components/PublicRepositories';
 import AppShell from '@/components/AppShell';
@@ -16,7 +16,7 @@ const views = { team: 'Team Today', mywork: 'My Work', issues: 'Issues & PRs' };
 
 export default function OpenThreadPage() {
   return (
-    <Suspense fallback={<AppShell><p className="text-xs text-zinc-400" role="status">Loading workspace…</p></AppShell>}>
+    <Suspense fallback={<WorkspaceLoading title="My Work"/>}>
       <WorkspaceEntry />
     </Suspense>
   );
@@ -46,25 +46,29 @@ function OpenThreadView() {
   const [syncing, setSyncing] = useState(false);
   const [creating, setCreating] = useState(false);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const [q, mData] = await Promise.all([
         fetch('/api/rexillar/triage').then(r => r.json()),
-        fetch('/api/rexillar/my-work').then(r => r.json()),
+        view === 'mywork' ? fetch('/api/rexillar/my-work').then(r => r.json()) : null,
       ]);
       if (!q.success) throw new Error(q.error);
       setQueue(q);
-      if (mData.success) setMine(mData.data);
+      if (mData && !mData.success) throw new Error(mData.error);
+      if (mData?.success) setMine(mData.data);
       setError('');
+      return q;
     } catch (e) {
+      setQueue({ data: [], members: [] });
+      setMine({ issues: [], reviews: [], status: '' });
       setError(e.message);
     } finally {
       setLoading(false);
     }
-  }
+  }, [view]);
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [load]);
 
   async function sync() {
     setSyncing(true);
@@ -76,8 +80,12 @@ function OpenThreadView() {
         setError(j.error);
         return;
       }
-      toast.success(`Synced ${j.data?.records ?? 0} GitHub records`);
-      await load();
+      const refreshed = await load();
+      if (!refreshed) return;
+      if (j.data?.failedRepositories?.length) toast.warning('Some repositories could not sync. Showing available work.');
+      else toast.success('GitHub refreshed · ' + refreshed.data.length + ' open items visible');
+    } catch {
+      setError('Unable to refresh GitHub. Please retry.');
     } finally {
       setSyncing(false);
     }
@@ -110,11 +118,13 @@ function OpenThreadView() {
       ]
     : view === 'team' ? team : records;
 
-  const emptyHint = view === 'mywork'
-    ? (records.length
-        ? `No issues are assigned to your GitHub handle yet (${records.length} open across Rexillar). Switch to Issues & PRs to view or claim work.`
-        : (mine.status || 'Click Refresh GitHub to sync open work from Rexillar repositories.'))
-    : 'No open issues or pull requests found. Click Refresh GitHub to sync public Rexillar repositories.';
+  const canSync = ['ADMIN', 'MAINTAINER'].includes(queue.role);
+  const emptyHint = queue.readableCount === 0
+    ? 'No readable repositories. Ask a maintainer to check repository selection and your GitHub access.'
+    : queue.sync === 'failed' ? 'GitHub sync failed. Try refreshing again shortly.'
+    : view === 'mywork' ? (mine.status && mine.status !== 'cached' ? mine.status : 'No assigned issues or review requests. Check Issues & PRs for team work.')
+    : view === 'team' ? 'No issues need triage right now.'
+    : 'No open issues or pull requests in the repositories you can read.';
 
   return (
     <AppShell>
@@ -139,37 +149,13 @@ function OpenThreadView() {
                 <Plus size={14} /> Create issue
               </Button>
             )}
-            <Button variant="primary" size="sm" onClick={sync} disabled={syncing || !['ADMIN', 'MAINTAINER'].includes(queue.role)}>
+            {canSync && <Button variant="primary" size="sm" onClick={sync} disabled={syncing}>
               <RefreshCw size={14} className={syncing ? 'animate-spin' : ''} />
               {syncing ? 'Syncing…' : 'Refresh GitHub'}
-            </Button>
+            </Button>}
           </div>
         </header>
 
-        <div className="flex flex-wrap gap-1.5">
-          {Object.entries(views).map(([id, label]) => {
-            const active = view === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setView(id)}
-                className={`relative rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                  active ? 'border-transparent text-[#0C0D10]' : 'border-white/[0.08] bg-[#14161B] text-zinc-400 hover:text-zinc-100'
-                }`}
-              >
-                {active && (
-                  <m.span
-                    layoutId="rexillar-view-pill"
-                    transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                    className="absolute inset-0 rounded-lg bg-[#C8F65D]"
-                  />
-                )}
-                <span className="relative z-10">{label}</span>
-              </button>
-            );
-          })}
-        </div>
 
         {error && (
           <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-300">
@@ -179,13 +165,14 @@ function OpenThreadView() {
 
         {creating && <CreateIssue repos={repos} done={() => { setCreating(false); load(); }} fail={setError} />}
 
-        {loading ? (
+        {error ? <Button onClick={load}>Retry</Button> : loading ? (
           <div className="space-y-2">
             <div className="hq-skeleton" style={{ height: 64 }} />
             <div className="hq-skeleton" style={{ height: 64 }} />
           </div>
         ) : (
           <Queue
+            currentLogin={queue.currentLogin}
             records={displayed}
             members={view === 'mywork' || !['ADMIN', 'MAINTAINER', 'MENTOR'].includes(queue.role) ? [] : queue.members || []}
             assign={assign}
@@ -198,7 +185,7 @@ function OpenThreadView() {
   );
 }
 
-function Queue({ records, members, assign, empty, onViewAll }) {
+function Queue({ currentLogin, records, members, assign, empty, onViewAll }) {
   if (!records.length) {
     return (
       <Card className="p-8 text-center">
@@ -248,7 +235,7 @@ function Queue({ records, members, assign, empty, onViewAll }) {
                     title={`Skills: ${m.skills?.join(', ') || 'unknown'}; availability: ${m.availability || 'unknown'}; workload: ${m.workload}`}
                     onClick={() => assign(r, m.githubLogin)}
                   >
-                    Assign @{m.githubLogin} · {m.workload} open
+                    {m.githubLogin.toLowerCase() === currentLogin?.toLowerCase() ? 'Assign to me' : 'Assign @' + m.githubLogin} · {m.workload} open
                   </Button>
                 ))}
               </div>

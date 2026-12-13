@@ -1,3 +1,4 @@
+import { workspaceDestination } from '@/lib/workspace-destination';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { createSession, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS } from '@/lib/auth';
@@ -25,7 +26,7 @@ export async function GET(request) {
     user.personalWorkspaceCreatedAt ||= new Date();
     await user.save();
     if (state) await OAuthState.deleteOne({ _id: state._id });
-    const response = NextResponse.redirect(new URL('/rexillar', request.url));
+    const response = NextResponse.redirect(new URL(workspaceDestination(state?.nextPath), request.url));
     response.cookies.set({ name: SESSION_COOKIE, value: await createSession(user), httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: SESSION_MAX_AGE_SECONDS });
     response.cookies.set({ name: OAUTH_STATE_COOKIE, value: '', httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 0 });
     return response;
