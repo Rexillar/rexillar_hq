@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, m } from 'motion/react';
 import { ExternalLink, GitBranch, Network, RefreshCw, X } from 'lucide-react';
@@ -8,24 +8,37 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 export default function ContextInspector({ open, onClose, initialRepo }) {
-  const [repo, setRepo] = useState(initialRepo || 'rexillar_app');
+  const [repo, setRepo] = useState(initialRepo || '');
   const [graph, setGraph] = useState(null);
   const [loading, setLoading] = useState(false);
 
+  const [error, setError] = useState('');
+  const active = useRef(null);
   const load = useCallback(async (targetRepo) => {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
     setLoading(true);
+    setGraph(null);
+    setError('');
     try {
-      const res = await fetch(`/api/hq/context?repo=${encodeURIComponent(targetRepo)}`, { credentials: 'include' });
+      const res = await fetch(`/api/hq/context?repo=${encodeURIComponent(targetRepo)}`, { credentials: 'include', signal: controller.signal });
       const json = await res.json();
-      if (json.success) setGraph(json.data);
+      if (!json.success) throw new Error();
+      if (!controller.signal.aborted) setGraph(json.data);
+    } catch {
+      if (!controller.signal.aborted) setError('Context unavailable. Check the repository name and your access.');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (open) load(repo);
-  }, [open, repo, load]);
+    if (!open) return;
+    setRepo(initialRepo || '');
+    load(initialRepo || '');
+    return () => active.current?.abort();
+  }, [open, initialRepo, load]);
 
   return (
     <AnimatePresence>
@@ -75,11 +88,13 @@ export default function ContextInspector({ open, onClose, initialRepo }) {
                   className="h-8 min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-[#0C0D10] px-3 font-mono text-xs text-zinc-100"
                   value={repo}
                   onChange={e => setRepo(e.target.value)}
-                  placeholder="Repository name (e.g. rexillar_app)"
+                  onKeyDown={e => { if (e.key === 'Enter') load(repo); }}
+                  placeholder="Repository name (e.g. rexillar_hq)"
                 />
                 <Button variant="secondary" size="sm" className="shrink-0" onClick={() => load(repo)}>Inspect</Button>
               </div>
 
+              {error && <p role="alert">{error}</p>}
               {graph && (
                 <>
                   <div className="grid grid-cols-3 gap-2 rounded-lg border border-white/[0.08] bg-[#101216] p-3 text-center">

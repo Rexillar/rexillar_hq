@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 import { Button } from '@/components/ui/button';
 import { Plus, X } from 'lucide-react';
@@ -29,6 +29,16 @@ export default function ProjectTaskPanel({ projectId }) {
   const [form, setForm] = useState({ title: '', description: '', priority: 'MEDIUM', linkedGitHubUrl: '' });
   const [selectedTask, setSelectedTask] = useState(null);
   const [savingDetail, setSavingDetail] = useState(false);
+
+  const linkedTask = useRef(null);
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get('task');
+    const match = tasks.find(t => t._id === id);
+    if (match && linkedTask.current !== id) {
+      linkedTask.current = id;
+      setSelectedTask(match);
+    }
+  }, [tasks]);
 
   const canManage = role === 'ADMIN' || role === 'MAINTAINER';
 

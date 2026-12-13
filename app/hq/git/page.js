@@ -96,7 +96,7 @@ export default function GitStationPage() {
 
   if (restricted) return <PublicRepositories restricted />;
   return (
-    <AppShell repository={repo}>
+    <AppShell repository={data?.repoName || data?.repo || repo}>
       <main className="space-y-5">
         <header className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-4 sm:flex-row sm:items-end">
           <div>
@@ -113,7 +113,7 @@ export default function GitStationPage() {
               <select
                 aria-label="Select repository"
                 className="h-8 min-w-0 max-w-full flex-1 rounded-lg border border-white/[0.1] bg-[#14161B] px-2.5 text-xs text-zinc-100 sm:flex-none"
-                value={repo}
+                value={data?.repoName || data?.repo || repo}
                 onChange={e => { setSelectedSha(''); setSelectedFile(null); setRepo(e.target.value); }}
               >
                 {data.availableRepos.map(name => (

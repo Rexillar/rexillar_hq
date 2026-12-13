@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useRoomUpdates, useRoomDraft } from '@/lib/use-room-updates';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ArrowUpRight, ChevronRight, LoaderCircle, Paperclip, GitCommitHorizontal, Hash, MessageSquare, RefreshCw, Send, X } from 'lucide-react';
 import MessageActions from './MessageActions';
@@ -18,7 +19,7 @@ function Message({ row, open, grouped, actions }) {
   const date = new Date(row.createdAt);
   const changeCount = (insight?.additions || 0) + (insight?.deletions || 0);
   return (
-    <article className={'rx-message' + (grouped ? ' grouped' : '')}>
+    <article id={(actions.closeThread ? 'thread-' : 'message-') + row._id} className={'rx-message' + (grouped ? ' grouped' : '')}>
       {!grouped && <Identity name={row.authorName}/>}
       <div>
         <MessageActions row={row} {...actions}/>
@@ -45,6 +46,18 @@ function Message({ row, open, grouped, actions }) {
             {insight.paths?.map(path => <code key={path}>{path}</code>)}
           </>}
         </a>}
+        {row.reviewState && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-300">
+          <span className="rounded bg-white/5 px-2 py-1">{row.reviewState === 'OPEN' ? 'Review requested' : 'Resolved'} · {row.reviewerLogin ? '@'+row.reviewerLogin : 'Open to the room'}</span>
+          {row.canResolve && <button type="button" className="rx-link min-h-9" onClick={async () => {
+            const reviewState=row.reviewState==='OPEN'?'RESOLVED':'OPEN';
+            try {
+              const res=await fetch(endpoint,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:row._id,channel:actions.room,reviewState})});
+              if (!res.ok) throw new Error();
+              toast.success(reviewState==='OPEN'?'Review reopened':'Review resolved');
+            } catch { toast.error('Could not change review. Check your access and retry.'); }
+            actions.refresh();
+          }}>{row.reviewState==='OPEN'?'Resolve review':'Reopen review'}</button>}
+        </div>}
         {open && <button onClick={() => open(row)} className="rx-replies">
           <MessageSquare size={15}/>{row.replies ? row.replies + (row.replies === 1 ? ' reply' : ' replies') : 'Discuss'}<ChevronRight size={14}/>
         </button>}
@@ -68,7 +81,7 @@ function Messages({ rows, open, actions }) {
   });
 }
 
-function Feed({ room, parent, open, close, revision, refresh, drafts }) {
+function Feed({ room, parent, open, close, revision, refresh, drafts, setStream }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const key = parent?._id || 'room';
@@ -76,10 +89,21 @@ function Feed({ room, parent, open, close, revision, refresh, drafts }) {
   const [tag, setTag] = useState(() => drafts.current.get(key)?.tag || '');
   const [attach, setAttach] = useState(false);
   const linked = reviewLink(tag);
+  const [reviewer, setReviewer] = useState(() => drafts.current.get(key)?.reviewer || '');
+  const [review, setReview] = useState(() => !!drafts.current.get(key)?.review);
+  const [older, setOlder] = useState(0);
+  const [moreBelow,setMoreBelow] = useState(false);
+  const [retrySend, setRetrySend] = useState(false);
+  const delivery = useRef(drafts.current.get(key)?.delivery || null);
+  const draft = {body, tag, reviewer, review, delivery:delivery.current};
+  useRoomDraft(data?.account,room,key,draft,saved=>{
+    setBody(saved.body); setTag(saved.tag); setReviewer(saved.reviewer || ''); setReview(!!saved.review);
+    setAttach(!!saved.tag || !!saved.review); delivery.current=saved.delivery;
+  });
   useEffect(() => {
-    if (body || tag) drafts.current.set(key, { body, tag });
+    if (body || tag) drafts.current.set(key, { body, tag, review, reviewer, delivery:delivery.current });
     else drafts.current.delete(key);
-  }, [key, drafts, body, tag]);
+  }, [key, drafts, body, tag, review, reviewer, retrySend]);
   const [sending, setSending] = useState(false);
   const list = useRef(null);
   const editor = useRef(null);
@@ -91,7 +115,7 @@ function Feed({ room, parent, open, close, revision, refresh, drafts }) {
   const choices = token && directory ? [
     ...(directory.mentors ? ['mentor'] : []), ...directory.logins,
   ].filter(name => name.startsWith(query)).slice(0,4) : [];
-  const lookup = Boolean(token && !directory);
+  const lookup = Boolean((token || (review && data?.canMention)) && !directory);
   useEffect(() => {
     if (!lookup) return;
     const controller = new AbortController();
@@ -128,49 +152,72 @@ function Feed({ room, parent, open, close, revision, refresh, drafts }) {
     const params = new URLSearchParams(location.search);
     if (params.has('compose') && data.writable) {
       setGuide(false);
+      setReview(true);
       setAttach(true);
       editor.current?.focus();
     }
-    if (params.has('thread')) {
-      const target = data.data.find(row => row._id === params.get('thread'));
-      if (target) open(target);
-      else setError('This thread is no longer in the latest discussions.');
-    }
+
   }, [data, open, parent, room]);
   const [guide, setGuide] = useState(false);
   const reviews = room === 'reviews' && !parent;
+  const guideKey = 'rexillar:review-guide:v2:' + (data?.account || 'session');
   useEffect(() => {
     if (!reviews || new URLSearchParams(location.search).has('compose') || new URLSearchParams(location.search).has('thread')) return;
-    try { setGuide(localStorage.getItem('rexillar:review-guide:v1') !== 'done'); }
+    try { setGuide(localStorage.getItem(guideKey) !== 'done'); }
     catch { setGuide(true); }
-  }, [reviews]);
+  }, [reviews,guideKey]);
   function hideGuide() {
     setGuide(false);
-    try { localStorage.setItem('rexillar:review-guide:v1', 'done'); } catch {}
+    try { localStorage.setItem(guideKey, 'done'); } catch {}
   }
   const follow = useRef(true);
   const parentId = parent?._id;
+  const anchor = useRef(null);
+  const latest = useRef(null);
+  const focused = useRef(false);
+  const reload = useRef(null);
+  useEffect(() => { reload.current?.(); }, [revision]);
   useEffect(() => {
     const controller = new AbortController();
-    let fetching = false;
+    let fetching = false, queued = false;
     async function load() {
-      if (fetching) return;
+      if (fetching) { queued = true; return; }
       fetching = true;
       try {
-        const res = await fetch(endpoint + '?channel=' + room + (parentId ? '&parentId=' + parentId : ''), { signal: controller.signal, cache: 'no-store' });
-        const result = await res.json();
+        const reply = parentId && new URLSearchParams(location.search).get('reply');
+        const url = endpoint + '?channel=' + room + (parentId ? '&parentId=' + parentId : '');
+        const readPage = async extra => (await fetch(url + extra, {signal:controller.signal,cache:'no-store'})).json();
+        const result = await readPage(reply ? '&reply=' + encodeURIComponent(reply) : '');
+        if (result.success) {
+          for (let n=0; n<older && result.more && result.data.length; n++) {
+            const previous=await readPage('&before='+result.data[0]._id);
+            if (!previous.success) throw new Error();
+            result.data=[...previous.data,...result.data];
+            result.more=previous.more;
+          }
+          if (result.target && !result.data.some(row=>row._id===result.target._id)) result.data.unshift(result.target);
+        }
         if (controller.signal.aborted) return;
         if (!result.success) {
+          setStream?.(false);
           setData(null);
           setError(result.error || 'Could not load discussion.');
           return;
         }
+        setStream?.(Boolean(result.stream));
+        const last = result.data.at(-1)?._id;
+        if (!follow.current && last && latest.current && last !== latest.current) setMoreBelow(true);
+        latest.current=last;
         setData(result);
         setError(old => old.startsWith('Connection interrupted') ? '' : old);
       } catch {
         if (!controller.signal.aborted) setError('Connection interrupted. Refresh to retry.');
-      } finally { fetching = false; }
+      } finally {
+        fetching = false;
+        if (queued && !controller.signal.aborted) { queued = false; load(); }
+      }
     }
+    reload.current = load;
     load();
     const catchUp = () => { if (!document.hidden) load(); };
     window.addEventListener('online', catchUp);
@@ -179,32 +226,48 @@ function Feed({ room, parent, open, close, revision, refresh, drafts }) {
     return () => {
       window.removeEventListener('online',catchUp);
       document.removeEventListener('visibilitychange',catchUp);
+      reload.current = null;
       clearInterval(timer); controller.abort();
     };
-  }, [room, parentId, revision]);
+  }, [room, parentId, older, setStream]);
   useEffect(() => {
-    if (list.current && follow.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [data]);
+    if (!list.current || !data) return;
+    const reply=parentId && new URLSearchParams(location.search).get('reply');
+    const target=reply && document.getElementById('message-'+reply);
+    if (target && !focused.current) {
+      target.scrollIntoView({block:'center'});
+      focused.current=true;
+      follow.current=false;
+    } else if (anchor.current) {
+      list.current.scrollTop=anchor.current.top+list.current.scrollHeight-anchor.current.height;
+      anchor.current=null;
+    } else if (follow.current) list.current.scrollTop=list.current.scrollHeight;
+  }, [data,parentId]);
 
   async function submit(event) {
     event.preventDefault();
     if (!body.trim() || sending || (tag.trim() && !linked)) return;
+    const payload={channel:room,body,githubUrl:tag.trim(),parentId,review:reviews && review,reviewer:review ? reviewer : ''};
+    const fingerprint=JSON.stringify(payload);
+    if (delivery.current?.fingerprint !== fingerprint) delivery.current={fingerprint,id:crypto.randomUUID()};
     setSending(true);
+    setRetrySend(false);
     setError('');
     try {
       const result = await fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channel: room, body, githubUrl: tag.trim(), parentId }),
+        body: JSON.stringify({...payload,clientId:delivery.current.id}),
       }).then(res => res.json());
       if (!result.success) throw new Error(result.error || 'Message failed.');
-      toast.success(parent ? 'Reply posted' : 'Message posted');
+      toast.success(parent ? 'Reply posted' : review ? 'Review requested' : 'Message posted');
+      delivery.current=null; setReview(false); setReviewer('');
       drafts.current.delete(key);
       setAttach(false);
       setCursor(null); setBody('');
       setTag('');
       follow.current = true;
       refresh();
-    } catch (reason) { setError(reason.message); }
+    } catch (reason) { setRetrySend(true); setError(reason.message); }
     finally { setSending(false); }
   }
   return (
@@ -232,15 +295,19 @@ function Feed({ room, parent, open, close, revision, refresh, drafts }) {
             <li><strong className={accent}>2 · Link</strong> Add a public Rexillar commit, issue or PR below.</li>
             <li><strong className={accent}>3 · Discuss</strong> Send it, then use Discuss for replies.</li>
           </ol>
-          <button className="rounded-lg bg-[#C8F65D] px-3 py-2 text-xs font-bold text-black" onClick={() => { hideGuide(); setAttach(true); editor.current?.focus(); }}>Write a review request</button>
+          <button className="rounded-lg bg-[#C8F65D] px-3 py-2 text-xs font-bold text-black" onClick={() => { hideGuide(); setReview(true); setAttach(true); editor.current?.focus(); }}>Write a review request</button>
         </section>
       )}
       <div ref={list} onScroll={event => {
         const el = event.currentTarget;
         follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 65;
       }} className="rx-log min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {parent && data && <Message row={data.parent || parent} actions={{room, refresh, closeThread:close}}/>}
-        {data?.data.length === 100 && <p className="p-3 text-center text-xs text-zinc-400">Latest 100 messages</p>}
+        {parent && data && (data.parent || parent.body) && <Message row={data.parent || parent} actions={{room, refresh, closeThread:close}}/>}
+        {data?.more && <button type="button" className="rx-link w-full py-3 text-center" onClick={()=>{
+          anchor.current={top:list.current.scrollTop,height:list.current.scrollHeight};
+          follow.current=false;
+          setOlder(n=>n+1);
+        }}>Load earlier messages</button>}
         {data && <Messages rows={data.data} open={open} actions={{room, refresh}}/>}
         {data && !data.data.length && !(reviews && guide && data.writable) && <div className="mx-auto max-w-md px-6 py-12 text-center">
           <GitCommitHorizontal size={32} className={'mx-auto mb-3 ' + accent}/>
@@ -250,15 +317,24 @@ function Feed({ room, parent, open, close, revision, refresh, drafts }) {
         </div>}
         {!data && !error && <div className="rx-loading" role="status" aria-label="Loading discussion"><i/><i/><i/></div>}
       </div>
-      {error && <p role="alert" className="px-5 py-2 text-sm text-rose-300">{error} {!data && <button className="rx-link" onClick={() => { setError(''); refresh(); }}>Retry</button>}</p>}
+      {moreBelow && <button className="rx-link p-2" onClick={()=>{setMoreBelow(false);follow.current=true;list.current.scrollTop=list.current.scrollHeight;}}>New messages ↓</button>}
+      {error && <p role="alert" className="px-5 py-2 text-sm text-rose-300">{error} {retrySend && data?.writable && <button className="rx-link" onClick={submit}>Retry send</button>} {!data && <button className="rx-link" onClick={() => { setError(''); refresh(); }}>Retry</button>}</p>}
       {data?.writable && <form onSubmit={submit} className="rx-composer">
+        {reviews && (attach || tag) && <div className="flex flex-wrap items-center gap-2 pb-2 text-xs text-zinc-300">
+          <label className="flex min-h-8 items-center gap-2"><input type="checkbox" checked={review} disabled={sending} onChange={e=>setReview(e.target.checked)}/>Request review</label>
+          {review && data.canMention && <select className="min-w-0 max-w-full rounded bg-zinc-900 p-2" aria-label="Reviewer" value={reviewer} disabled={sending} onChange={e=>setReviewer(e.target.value)}>
+            <option value="">Ask the room</option>
+            {(directory?.reviewers || []).map(name=><option key={name} value={name}>@{name}</option>)}
+          </select>}
+        </div>}
         {(attach || tag) && <div className="rx-attachment">
           <GitCommitHorizontal size={18}/>
           <input aria-label="Rexillar commit, issue or pull request" disabled={sending} value={tag}
             maxLength={2048} onChange={e => setTag(e.target.value)} placeholder="GitHub URL or repo@sha"/>
-          <button disabled={sending} type="button" aria-label="Remove attachment" onClick={() => { setTag(''); setAttach(false); editor.current.focus(); }}><X size={16}/></button>
+          <button disabled={sending} type="button" aria-label="Remove attachment" onClick={() => { setTag(''); setAttach(false); setReview(false); setReviewer(''); editor.current.focus(); }}><X size={16}/></button>
         </div>}
         {tag.trim() && !linked && <p role="status">Use a Rexillar commit, issue or pull request link.</p>}
+        {review && linked?.kind==='issues' && <p role="status">Attach a commit or pull request, or uncheck Request review to discuss an issue.</p>}
         {linked && <p className="rx-valid">{linked.repo} · {linked.kind} {linked.id.slice(0, 8)}</p>}
         {choices.length > 0 && <div role="listbox" aria-label="Rexillar mentions" className="mb-1 border-b border-white/10 pb-1">
           {choices.map((name,index) => <button key={name} type="button" role="option" aria-selected={active === index}
@@ -293,8 +369,8 @@ function Feed({ room, parent, open, close, revision, refresh, drafts }) {
               else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form.requestSubmit(); }
             }}
             placeholder={parent ? 'Reply in thread…' : reviews ? 'Ask for a review…' : 'Write a message…'}/>
-          <button type="submit" aria-label={parent ? 'Reply' : 'Send'} disabled={!body.trim() || sending || (!!tag.trim() && !linked)}>
-            {sending ? <LoaderCircle className="animate-spin" size={17}/> : <Send size={17}/>}
+          <button type="submit" aria-label={parent ? 'Reply' : 'Send'} disabled={!body.trim() || sending || (!!tag.trim() && !linked) || (review && (!linked || linked.kind==='issues'))}>
+            {sending ? <span role="status"><span className="sr-only">Sending…</span><LoaderCircle className="animate-spin" size={17}/></span> : <Send size={17}/>}
           </button>
         </div>
       </form>}
@@ -306,14 +382,44 @@ function Feed({ room, parent, open, close, revision, refresh, drafts }) {
 function Discussion({ room }) {
   const [parent, setParent] = useState(null);
   const [revision, setRevision] = useState(0);
+  const [stream, setStream] = useState(false);
   const drafts = useRef(new Map());
-  const shared = { drafts, room, revision, refresh: () => setRevision(value => value + 1) };
+  const refresh = useCallback(() => setRevision(value=>value+1), []);
+  useRoomUpdates(room, stream, refresh);
+  useEffect(() => {
+    const restore = () => {
+      const id = new URLSearchParams(location.search).get('thread');
+      setParent(id && /^[a-f0-9]{24}$/i.test(id) ? { _id:id } : null);
+    };
+    restore();
+    window.addEventListener('popstate',restore);
+    return () => window.removeEventListener('popstate',restore);
+  }, [room]);
+  function open(row) {
+    const url = new URL(location.href);
+    url.searchParams.delete('compose');
+    url.searchParams.delete('reply');
+    url.searchParams.set('thread',row._id);
+    window.history.pushState(null,'',url);
+    setParent(row);
+  }
+  function close() {
+    setParent(null);
+    const url = new URL(location.href);
+    url.searchParams.delete('thread');
+    url.searchParams.delete('reply');
+    window.history.replaceState(null,'',url);
+  }
+  const shared = {drafts,room,revision,refresh};
   return (
     <div className="rx-discussion flex h-[calc(100dvh-11rem)] min-h-[400px] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#101216] text-zinc-100 md:h-[calc(100dvh-8rem)]">
-
       <div className="flex min-h-0 flex-1">
-        <div className={'min-w-0 flex-1 ' + (parent ? 'hidden lg:block' : '')}><Feed {...shared} open={setParent}/></div>
-        {parent && <aside className="w-full min-w-0 border-l border-white/10 lg:w-[42%]"><Feed key={parent._id} {...shared} parent={parent} close={() => { setParent(null); if (location.search.includes('thread=')) history.replaceState(history.state, '', location.pathname); }} /></aside>}
+        <div className={'min-w-0 flex-1 ' + (parent ? 'hidden lg:block' : '')}>
+          <Feed {...shared} open={open} setStream={setStream}/>
+        </div>
+        {parent && <aside className="w-full min-w-0 border-l border-white/10 lg:w-[42%]">
+          <Feed key={parent._id} {...shared} parent={parent} close={close}/>
+        </aside>}
       </div>
     </div>
   );

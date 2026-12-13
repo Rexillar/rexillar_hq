@@ -1,4 +1,4 @@
-import { requireReadableRepository } from '@/lib/repository-reads';
+import { resolveReadTarget } from '@/lib/repository-reads';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { buildContextGraph } from '@/lib/context-graph';
@@ -13,11 +13,10 @@ export async function GET(request) {
 
   try {
     await dbConnect();
-    await memberFor(session);
+    const member = await memberFor(session);
 
-    const repo = (new URL(request.url).searchParams.get('repo') || 'rexillar_app').replace(/[^a-zA-Z0-9_.-]/g, '') || 'rexillar_app';
-    await requireReadableRepository(session, 'Rexillar', repo);
-    const graph = await buildContextGraph({ repo });
+    const { repo, allowed } = await resolveReadTarget(session, 'Rexillar', new URL(request.url).searchParams.get('repo') || '');
+    const graph = await buildContextGraph({ repo, allowed, canEdit: ['ADMIN','MAINTAINER'].includes(member.role) });
     return NextResponse.json({ success: true, data: graph });
   } catch (error) {
     return NextResponse.json({ success: false, error: error.message }, { status: error.status || 500 });

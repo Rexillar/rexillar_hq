@@ -48,8 +48,8 @@ export default function TermsPage() {
         <p className="mt-2 text-sm text-zinc-300">
           REXILLAR HQ is provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis. Questions regarding these Terms
           may be raised at{' '}
-          <a href="https://github.com/Rexillar/rexillar_app" target="_blank" rel="noreferrer" className="text-[#C8F65D] hover:underline">
-            github.com/Rexillar/rexillar_app
+          <a href="https://github.com/Rexillar/rexillar_hq" target="_blank" rel="noreferrer" className="text-[#C8F65D] hover:underline">
+            github.com/Rexillar/rexillar_hq
           </a>.
         </p>
       </section>

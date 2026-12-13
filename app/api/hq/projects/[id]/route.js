@@ -1,5 +1,5 @@
 import { projectScope } from '@/lib/project-reads';
-import { projectRepositoryFilter } from '@/lib/repository-reads';
+import { projectNames, projectRepositoryFilter } from '@/lib/repository-reads';
 import mongoose from 'mongoose';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
@@ -15,7 +15,7 @@ export async function GET(request, { params }) {
   const { session, response } = await requireSession(request); if (response) return response;
   if (!validId(params.id)) return NextResponse.json({ success: false, error: 'Project not found.' }, { status: 404 });
   try { await dbConnect(); const member = await memberFor(session); const project = await OrganizationProject.findOne({ _id: params.id, organization: REXILLAR_ORG }).lean(); if (!project) return NextResponse.json({ success: false, error: 'Project not found.' }, { status: 404 }); const repos = (await projectScope(session, REXILLAR_ORG)).repositories;
-    if ((project.repositoryNames || []).some(name => !repos.includes(name))) return NextResponse.json({ success: false, error: 'Repository access required.' }, { status: 403 });
+    if ((project.repositoryNames || []).some(name => !projectNames(repos).includes(name))) return NextResponse.json({ success: false, error: 'Repository access required.' }, { status: 403 });
     return NextResponse.json({ success: true, data: project,
       canClaim: ['ADMIN','MAINTAINER'].includes(member.role) && Boolean(member.githubLogin || session.githubLogin)
         && !project.ownerUserId && !project.ownerGithubLogin,

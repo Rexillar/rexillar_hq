@@ -3,7 +3,7 @@ const mocks = vi.hoisted(() => ({ github: vi.fn(), installed: vi.fn(), integrati
 vi.mock('@/lib/rexillar', () => ({ REXILLAR_ORG: 'Rexillar', github: mocks.github, hasGitHubAppCredentials: mocks.installed, WorkspaceAccessError: Error }));
 vi.mock('@/models/User', () => ({ default: { findById: () => ({ select: () => ({ lean: mocks.user }) }) } }));
 vi.mock('@/models/WorkspaceIntegration', () => ({ default: { findOne: () => ({ lean: mocks.integration }) } }));
-import { resolveReadTarget, readableRepositories, requireReadableRepository } from '@/lib/repository-reads';
+import { projectNames, resolveReadTarget, readableRepositories, requireReadableRepository } from '@/lib/repository-reads';
 
 describe('repository visibility', () => {
   beforeEach(() => {
@@ -41,4 +41,17 @@ it('distinguishes provider failure from empty scope', async () => {
   mocks.integration.mockResolvedValue(null);
   mocks.github.mockRejectedValue(new Error('offline'));
   await expect(readableRepositories({userId:'local'}, 'Rexillar')).rejects.toThrow(/verified/);
+});
+
+it('resolves the previous HQ name only inside a verified project scope', async()=>{
+  mocks.installed.mockReturnValue(false);
+  mocks.integration.mockResolvedValue({selectedRepositories:['rexillar_app']});
+  mocks.github.mockResolvedValue([{...publicRepo,id:1491127230,name:'rexillar_hq'}]);
+  const user={userId:'local'};
+  expect(await resolveReadTarget(user,'Rexillar','rexillar_app')).toEqual({repo:'rexillar_hq',allowed:['rexillar_hq']});
+  const repos=await readableRepositories(user,'Rexillar');
+  expect(projectNames(repos)).toContain('rexillar_app');
+  expect(projectNames(['rexillar_hq'])).not.toContain('rexillar_app');
+  mocks.github.mockResolvedValue([{...publicRepo,id:2,name:'rexillar_hq'}]);
+  await expect(resolveReadTarget(user,'Rexillar','rexillar_app')).rejects.toThrow();
 });

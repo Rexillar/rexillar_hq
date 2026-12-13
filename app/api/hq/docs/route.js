@@ -1,8 +1,10 @@
+import { requireRepositoryWrite } from '@/lib/github-write-access';
+import { markdownPath, markdownFiles, firstDocument } from '@/lib/documentation';
 import { resolveReadTarget } from '@/lib/repository-reads';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { validateDocPath } from '@/lib/docs-path';
-import { getActiveOrg, getDefaultRepo, getGitHubAuthToken, github, memberFor } from '@/lib/rexillar';
+import { getActiveOrg, getDefaultRepo, github, memberFor } from '@/lib/rexillar';
 import { requireSession } from '@/lib/require-session';
 import DocumentationAudit from '@/models/DocumentationAudit';
 import DocumentationDraft from '@/models/DocumentationDraft';
@@ -19,45 +21,55 @@ export async function GET(request) {
 
     const activeOrg = await getActiveOrg();
     const params = new URL(request.url).searchParams;
-    const { repo, allowed } = await resolveReadTarget(session, activeOrg, (params.get('repo') || '').replace(/[^a-zA-Z0-9_.-]/g, ''));
-    const requestedPath = validateDocPath(params.get('path') || 'README.md') || 'README.md';
+    const { repo, allowed } = await resolveReadTarget(session, activeOrg, params.get('repo') || '');
+    const requestedPath = params.get('path') || '';
+    if (requestedPath && !markdownPath(requestedPath)) {
+      return NextResponse.json({ success: false, error: 'Invalid Markdown path.' }, { status: 400 });
+    }
+    const base = '/repos/' + encodeURIComponent(activeOrg) + '/' + encodeURIComponent(repo);
+    const readFile = path => github(base + '/contents/' + path.split('/').map(encodeURIComponent).join('/'), { cache: 'no-store' });
+    const decode = file => {
+      if (file?.type !== 'file' || file.encoding !== 'base64' || file.size > 200000) {
+        throw new Error('This file is unavailable or exceeds the 200 KB preview limit.');
+      }
+      return Buffer.from(file.content, 'base64').toString('utf8');
+    };
 
-    const [orgRepos, treeRes, fileRes, drafts, audits, token] = await Promise.all([
-      allowed.map(name => ({ name })),
-      github(`/repos/${encodeURIComponent(activeOrg)}/${encodeURIComponent(repo)}/git/trees/HEAD?recursive=1`).catch(() => ({ tree: [] })),
-      github(`/repos/${encodeURIComponent(activeOrg)}/${encodeURIComponent(repo)}/contents/${requestedPath}`).catch(() => null),
-      DocumentationDraft.find({ organization: activeOrg, repository: repo }).sort({ updatedAt: -1 }).lean(),
-      DocumentationAudit.find({ organization: activeOrg, repository: repo }).sort({ createdAt: -1 }).limit(20).lean(),
-      getGitHubAuthToken().catch(() => ''),
+    // Search only fetches the requested source after checking this user's repository access.
+    if (params.get('contentOnly') === '1' && requestedPath) {
+      const text = decode(await readFile(requestedPath));
+      return NextResponse.json({ success: true, data: { text } }, { headers: { 'Cache-Control': 'private, no-store' } });
+    }
+
+    const canEdit = ['ADMIN', 'MAINTAINER'].includes(member.role);
+    const scope = { organization: activeOrg, repository: repo };
+    const [tree, audits, writeCapable] = await Promise.all([
+      github(base + '/git/trees/HEAD?recursive=1').catch(() => null),
+      canEdit ? DocumentationAudit.find(scope).sort({ createdAt: -1 }).limit(20).lean() : [],
+      canEdit && requireRepositoryWrite(session, repo, 'publish').then(() => true, () => false),
     ]);
-
-    const treeFiles = (treeRes?.tree || [])
-      .filter(item => item.type === 'blob' && (item.path === 'README.md' || /^docs\/.*\.md$/i.test(item.path)))
-      .map(item => item.path)
-      .sort();
-
-    const liveContent = fileRes?.content ? Buffer.from(fileRes.content, 'base64').toString('utf8') : '';
-    const liveSha = fileRes?.sha || '';
-    const activeDraft = drafts.find(d => d.filePath === requestedPath) || null;
-
+    const files = markdownFiles(tree?.tree || []);
+    const filePath = requestedPath || firstDocument(files) || (!tree || tree.truncated ? 'README.md' : '');
+    const draft = canEdit && filePath ? await DocumentationDraft.findOne({ ...scope, filePath }).lean() : null;
+    let liveContent = '', liveSha = '', fileError = '';
+    if (filePath) {
+      try {
+        const file = await readFile(filePath);
+        liveContent = decode(file);
+        liveSha = file.sha;
+      } catch {
+        fileError = 'Cannot preview this file. It may have moved, exceed 200 KB or be temporarily unavailable.';
+      }
+    }
     return NextResponse.json({
       success: true,
       data: {
-        repository: `${activeOrg}/${repo}`,
-        repoName: repo,
-        availableRepos: orgRepos.map(r => r.name),
-        files: treeFiles,
-        filePath: requestedPath,
-        liveContent,
-        liveSha,
-        liveUrl: fileRes?.html_url || `https://github.com/${activeOrg}/${repo}/blob/HEAD/${requestedPath}`,
-        draft: activeDraft,
-        drafts,
-        audits,
-        role: member.role,
-        writeCapable: Boolean(token) && ['ADMIN', 'MAINTAINER'].includes(member.role),
+        repository: activeOrg + '/' + repo, repoName: repo, availableRepos: allowed,
+        files, filePath, liveContent, liveSha, fileError, incomplete: !tree || Boolean(tree.truncated),
+        liveUrl: 'https://github.com/' + activeOrg + '/' + repo + '/blob/HEAD/' + filePath.split('/').map(encodeURIComponent).join('/'),
+        draft, audits, role: member.role, writeCapable,
       },
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     return NextResponse.json({ success: false, error: error.message }, { status: error.status || 500 });
   }
@@ -76,7 +88,7 @@ export async function POST(request) {
 
     const activeOrg = await getActiveOrg();
     const body = await request.json();
-    const repo = String(body.repository || await getDefaultRepo(activeOrg)).replace(/[^a-zA-Z0-9_.-]/g, '');
+    const { repo } = await resolveReadTarget(session, activeOrg, String(body.repository || await getDefaultRepo(activeOrg)));
     const filePath = validateDocPath(body.filePath);
     if (!filePath) {
       return NextResponse.json({ success: false, error: 'Invalid documentation path. Must be README.md or docs/**/*.md.' }, { status: 400 });

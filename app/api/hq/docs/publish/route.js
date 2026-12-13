@@ -18,7 +18,7 @@ export async function POST(request) {
     const member = await requireMaintainer(session);
 
     const body = await request.json();
-    const repo = String(body.repository || 'rexillar_app').replace(/[^a-zA-Z0-9_.-]/g, '');
+    const repo = String(body.repository || '').replace(/[^a-zA-Z0-9_.-]/g, '');
     await requireRepositoryWrite(session, repo, 'publish');
     const filePath = validateDocPath(body.filePath);
     if (!filePath) {

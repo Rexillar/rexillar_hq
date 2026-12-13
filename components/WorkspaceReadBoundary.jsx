@@ -5,14 +5,14 @@ import AppShell from './AppShell';
 import { signInPath } from '@/lib/workspace-destination';
 import { usePathname, useRouter } from 'next/navigation';
 import PublicWorkstation from './PublicWorkstation';
-import PublicRepositories from './PublicRepositories';
+import TeamAccessGuide from './TeamAccessGuide';
 
 import { WorkspaceAccess } from './WorkspaceAccess';
 import WorkspaceLoading from './WorkspaceLoading';
 import { publicRepositories } from '@/lib/public-reader';
 
-const titles = { architecture: 'Architecture', git: 'Git history', docs: 'Documentation', projects: 'Projects', members: 'Community', team: 'Team', room: 'Discussion', rexillar: 'My Work', knowledge: 'Knowledge', delivery: 'Delivery' };
-const byRoute = { architecture: 'architecture', git: 'git', docs: 'docs', knowledge: 'docs', impact: 'pulls', triage: 'issues', release: 'releases', delivery: 'releases', members: 'contributors', planner: 'issues', decisions: 'docs', room: 'issues', team: 'contributors' };
+const titles = { architecture: 'Architecture', git: 'Git history', docs: 'Documentation', projects: 'Projects', members: 'Community', team: 'Team', room: 'Discussion', rexillar: 'My Work', knowledge: 'Team docs', delivery: 'Delivery' };
+const byRoute = { architecture: 'architecture', git: 'git', docs: 'docs', knowledge: 'docs', triage: 'issues', release: 'releases', delivery: 'releases', members: 'contributors' };
 
 export default function WorkspaceReadBoundary({ children, persistent, publicSection }) {
   const router = useRouter();
@@ -62,6 +62,6 @@ export default function WorkspaceReadBoundary({ children, persistent, publicSect
   if (mode === 'loading') return frame(<WorkspaceLoading title={titles[key] || 'Rexillar'} problem={problem}
     retry={() => { setProblem(''); setAttempt(n => n + 1); }}/>);
   if (mode === 'organization') return frame(<WorkspaceAccess.Provider value={{admitted:true,canManage:manage}}>{children}</WorkspaceAccess.Provider>);
-  const section = publicSection || byRoute[key];
-  return frame(section ? <PublicWorkstation key={section} section={section} /> : <WorkspaceAccess.Provider value={{ admitted: false }}><PublicRepositories /></WorkspaceAccess.Provider>);
+  const section = publicSection === 'issues' ? 'issues' : byRoute[key];
+  return frame(<WorkspaceAccess.Provider value={{ admitted:false }}>{section ? <PublicWorkstation key={section} section={section}/> : <TeamAccessGuide section={publicSection || key || 'overview'}/>}</WorkspaceAccess.Provider>);
 }

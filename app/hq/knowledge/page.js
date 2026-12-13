@@ -1,10 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { AnimatePresence, m } from 'motion/react';
 import { BookOpen, GitPullRequest, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
+import MarkdownViewer from '@/components/MarkdownViewer';
 import AppShell from '@/components/AppShell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,6 +15,10 @@ import { Card, CardContent } from '@/components/ui/card';
 const CATEGORIES = ['ALL', 'RUNBOOK', 'ARCHITECTURE', 'ONBOARDING', 'SPEC', 'GENERAL'];
 
 export default function KnowledgePage() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const repo = params.get('repo');
+  const docId = params.get('doc');
   const [docs, setDocs] = useState([]);
   const [role, setRole] = useState('');
   const [loading, setLoading] = useState(true);
@@ -20,6 +26,21 @@ export default function KnowledgePage() {
   const [category, setCategory] = useState('ALL');
   const [openCreate, setOpenCreate] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState(null);
+  const [editing, setEditing] = useState(false);
+
+  function openDocument(id) {
+    const next = new URLSearchParams(params);
+    if (id) next.set('doc', id);
+    else next.delete('doc');
+    const href = '/hq/knowledge' + (next.size ? '?' + next : '');
+    if (id) router.push(href, { scroll: false });
+    else router.replace(href, { scroll: false });
+  }
+
+  useEffect(() => {
+    setEditing(false);
+    setSelectedDoc(docs.find(doc => doc._id === docId) || null);
+  }, [docId, docs]);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({ title: '', category: 'ARCHITECTURE', content: '' });
   const [error, setError] = useState('');
@@ -95,7 +116,7 @@ export default function KnowledgePage() {
       const json = await res.json();
       if (!json.success) throw new Error(json.error);
       setDocs(curr => curr.map(d => (d._id === json.data._id ? json.data : d)));
-      setSelectedDoc(null);
+      openDocument(null);
       toast.success('Document saved');
     } catch (err) {
       toast.error(err.message);
@@ -112,20 +133,20 @@ export default function KnowledgePage() {
             <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
               REXILLAR HQ · DOCUMENTATION
             </p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-100">Knowledge &amp; Runbooks</h1>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-100">Team docs</h1>
             <p className="mt-1 text-sm text-zinc-400">
               Architecture specs, onboarding guides, and operational runbooks synchronized from your connected repository.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link href="/hq/docs">
+            <Link href={repo ? "/hq/docs?repo=" + encodeURIComponent(repo) : "/hq/docs"}>
               <Button variant="secondary" size="sm">
-                <GitPullRequest size={14} /> Git Docs Editor
+                <GitPullRequest size={14} /> Repository docs
               </Button>
             </Link>
-            <Button variant="secondary" size="sm" onClick={() => load(true)} disabled={loading}>
+            {canWrite && <Button variant="secondary" size="sm" onClick={() => load(true)} disabled={loading}>
               <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Sync from Git
-            </Button>
+            </Button>}
             {canWrite && (
               <Button variant="primary" size="sm" onClick={() => setOpenCreate(true)}>
                 <Plus size={15} /> New document
@@ -168,6 +189,9 @@ export default function KnowledgePage() {
           </div>
         )}
 
+        {docId && !loading && !error && !docs.some(doc => doc._id === docId) && (
+          <p role="status">Document unavailable. <button onClick={() => openDocument(null)} className="text-[#C8F65D]">Browse team docs</button></p>
+        )}
         {loading && !docs.length ? (
           <div className="space-y-2"><div className="hq-skeleton" /><div className="hq-skeleton" /></div>
         ) : filtered.length ? (
@@ -177,7 +201,7 @@ export default function KnowledgePage() {
                 <button
                   key={doc._id}
                   type="button"
-                  onClick={() => setSelectedDoc(doc)}
+                  onClick={() => openDocument(doc._id)}
                   className="grid w-full grid-cols-1 items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-white/[0.03] md:grid-cols-12"
                 >
                   <div className="min-w-0 md:col-span-6">
@@ -247,7 +271,7 @@ export default function KnowledgePage() {
 
         <AnimatePresence>
           {selectedDoc && (
-            <m.div className="hq-drawer-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setSelectedDoc(null)}>
+            <m.div className="hq-drawer-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => openDocument(null)}>
               <m.aside
                 className="hq-drawer-panel"
                 role="dialog"
@@ -263,11 +287,22 @@ export default function KnowledgePage() {
                     <Badge tone="accent">{selectedDoc.category}</Badge>
                     <h2 className="mt-1.5 text-base font-semibold text-zinc-100">{selectedDoc.title}</h2>
                   </div>
-                  <Button type="button" variant="ghost" size="icon" aria-label="Close document" onClick={() => setSelectedDoc(null)}>
+                  <Button type="button" variant="ghost" size="icon" aria-label="Close document" onClick={() => openDocument(null)}>
                     <X size={18} />
                   </Button>
                 </header>
-                <div className="hq-drawer-body">
+                {!editing ? (
+                  <div className="hq-drawer-body min-w-0">
+                    <div className="mb-4 flex gap-2">
+                      <Button variant="secondary" size="sm" onClick={async () => {
+                        try { await navigator.clipboard.writeText(location.href); toast.success('Document link copied'); }
+                        catch { toast.error('Copy the address from your browser.'); }
+                      }}>Copy link</Button>
+                      {canEdit && <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>Edit</Button>}
+                    </div>
+                    <MarkdownViewer content={selectedDoc.content}/>
+                  </div>
+                ) : <div className="hq-drawer-body">
                   <label>Title
                     <input className="input" disabled={!canEdit} value={selectedDoc.title} onChange={e => setSelectedDoc(c => ({ ...c, title: e.target.value }))} />
                   </label>
@@ -279,10 +314,10 @@ export default function KnowledgePage() {
                   <label>Content
                     <textarea className="input textarea" disabled={!canEdit} rows={14} value={selectedDoc.content} onChange={e => setSelectedDoc(c => ({ ...c, content: e.target.value }))} />
                   </label>
-                </div>
-                {canEdit && (
+                </div>}
+                {editing && canEdit && (
                   <footer className="hq-drawer-footer">
-                    <Button type="button" variant="secondary" onClick={() => setSelectedDoc(null)}>Close</Button>
+                    <Button type="button" variant="secondary" onClick={() => openDocument(null)}>Close</Button>
                     <Button type="button" variant="primary" disabled={submitting} onClick={saveSelected}>
                       {submitting ? 'Saving…' : 'Save changes'}
                     </Button>

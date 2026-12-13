@@ -1,3 +1,5 @@
+import { canonicalName } from '@/lib/repo-identity';
+import { projectNames } from '@/lib/repository-reads';
 import { projectScope } from '@/lib/project-reads';
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
@@ -13,7 +15,7 @@ const cleanIdentifier = value => String(value || '').trim().toUpperCase().replac
 async function bootstrapOrgProjects(existingIntegration) {
   try {
     const orgRepos = await fetchOrgRepos();
-    const selected = existingIntegration?.selectedRepositories || [];
+    const selected = (existingIntegration?.selectedRepositories || []).map(name => canonicalName(name, orgRepos));
     const targetRepos = selected.length
       ? orgRepos.filter(r => selected.includes(r.name))
       : orgRepos.filter(r => !r.archived);
@@ -28,7 +30,7 @@ async function bootstrapOrgProjects(existingIntegration) {
           update: {
             $setOnInsert: {
               organization: REXILLAR_ORG,
-              name: repo.name === 'rexillar_app' ? 'Rexillar HQ (rexillar_app)' : repo.name,
+              name: repo.name === 'rexillar_hq' ? 'Rexillar HQ' : repo.name,
               identifier,
               description: repo.description || `Open-source ${REXILLAR_ORG}/${repo.name} repository.`,
               status: 'ACTIVE',
@@ -67,12 +69,16 @@ export async function GET(request) {
     }
 
     const { repositories, unavailable } = await projectScope(session, REXILLAR_ORG);
-    projects = projects.filter(project => (project.repositoryNames || []).every(name => repositories.includes(name)));
+    const allCount = projects.length;
+    const links = projectNames(repositories);
+    projects = projects.filter(project => (project.repositoryNames || []).every(name => links.includes(name)))
+      .map(project => ({ ...project, repositoryNames: (project.repositoryNames || []).map(name => repositories.includes(name) ? name : 'rexillar_hq') }));
 
     return NextResponse.json({
       success: true,
       data: projects,
       repositoryCheckUnavailable: unavailable,
+      filtered: !unavailable && allCount > 0 && !projects.length,
       repositories,
       member: { role: member.role, githubLogin: member.githubLogin },
     });

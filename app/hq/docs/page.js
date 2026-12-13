@@ -1,23 +1,18 @@
 'use client';
 
-import useWorkspaceRepo from '@/lib/use-workspace-repo';
+import { useRouter, useSearchParams } from 'next/navigation';
+import DocumentBrowser, { useDocumentBase } from '@/components/DocumentBrowser';
+import { LoadingRows } from '@/components/WorkspaceLoading';
+import { documentLink } from '@/lib/documentation';
+import { validateDocPath } from '@/lib/docs-path';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { EditorContent, useEditor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
+import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
-  Bold,
-  Code,
   Download,
   ExternalLink,
-  FileText,
   GitPullRequest,
-  Heading2,
-  List,
-  Plus,
-  RefreshCw,
   Save,
-  Search,
   ShieldCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -26,6 +21,8 @@ import MarkdownViewer from '@/components/MarkdownViewer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+
+const DocsRichText = dynamic(() => import('@/components/DocsRichText'), {ssr:false});
 
 const TEMPLATES = {
   ADR: {
@@ -61,60 +58,62 @@ function computeLineDiff(baseText, nextText) {
 }
 
 export default function DocsStationPage() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const requestedRepo = params.get('repo') || '';
+  const requestedPath = params.get('path') || '';
   const [data, setData] = useState(null);
-  const [repo, setRepo] = useWorkspaceRepo();
-  const [filePath, setFilePath] = useState('README.md');
+  const [template, setTemplate] = useState(null);
   const [content, setContent] = useState('');
-  const [mode, setMode] = useState('viewer'); // viewer | split | markdown | richtext | diff
-  const [search, setSearch] = useState('');
+  const [mode, setMode] = useState('viewer');
+  const [version, setVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState('');
+  const repo = data?.repoName || requestedRepo;
+  const base = useDocumentBase(repo);
+  const filePath = template?.path || data?.filePath || '';
+  const manager = ['ADMIN', 'MAINTAINER'].includes(data?.role);
+  const editable = Boolean(manager && validateDocPath(filePath) && (template || !data?.fileError || data?.draft));
+  const dirty = Boolean(template) || content !== (data?.draft?.content ?? data?.liveContent ?? '');
+  const confirmLeave = () => !saving && !publishing && (!dirty || window.confirm('Discard unsaved changes?'));
+  const reload = () => setVersion(n => n + 1);
 
-  const editor = useEditor({
-    extensions: [StarterKit],
-    content: '',
-    immediatelyRender: false,
-    editorProps: {
-      attributes: {
-        class: 'prose prose-invert max-w-none min-h-[380px] p-4 text-sm text-zinc-200 focus:outline-none',
-      },
-    },
-  });
 
-  const load = useCallback(async (targetRepo = repo, targetPath = filePath) => {
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({ repo: requestedRepo, path: requestedPath });
     setLoading(true);
-    try {
-      const q = new URLSearchParams({ repo: targetRepo, path: targetPath });
-      const res = await fetch(`/api/hq/docs?${q}`, { credentials: 'include' });
-      const json = await res.json();
-      if (!json.success) throw new Error(json.error || 'Could not load documentation.');
-      setData(json.data);
-      const initialContent = json.data.draft?.content ?? json.data.liveContent ?? '';
-      setContent(initialContent);
-      if (editor) {
-        editor.commands.setContent(`<pre>${initialContent.replace(/</g, '&lt;')}</pre>`);
-      }
-      setError('');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [repo, filePath, editor]);
+    setTemplate(null);
+    setError('');
+    setMode('viewer');
+    fetch('/api/hq/docs?' + params, { signal: controller.signal, cache: 'no-store' })
+      .then(res => res.json())
+      .then(json => {
+        if (controller.signal.aborted) return;
+        if (!json.success) throw new Error(json.error || 'Could not load documentation.');
+        setData(json.data);
+        setContent(json.data.draft?.content ?? json.data.liveContent ?? '');
+      })
+      .catch(err => {
+        if (!controller.signal.aborted) {
+          setData(null);
+          setError(err.message);
+        }
+      })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [requestedRepo, requestedPath, version]);
 
-  useEffect(() => { load(repo, filePath); }, [load, repo, filePath]);
-
-  const filteredFiles = useMemo(() => {
-    const files = data?.files || [];
-    const q = search.trim().toLowerCase();
-    return q ? files.filter(f => f.toLowerCase().includes(q)) : files;
-  }, [data?.files, search]);
+  function refreshCurrent() {
+    if (template) router.push(documentLink(base, filePath));
+    else reload();
+  }
 
   const diffRows = useMemo(
-    () => computeLineDiff(data?.liveContent || '', content),
-    [data?.liveContent, content],
+    () => mode === 'diff' ? computeLineDiff(template ? '' : data?.liveContent || '', content) : [],
+    [mode, template, data?.liveContent, content],
   );
 
   async function saveDraft() {
@@ -129,14 +128,14 @@ export default function DocsStationPage() {
           filePath,
           title: filePath.split('/').pop(),
           content,
-          baseSha: data?.liveSha || '',
+          baseSha: template ? '' : data?.liveSha || '',
           status: 'DRAFT',
         }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Could not save draft.');
       toast.success('Draft saved in Rexillar HQ');
-      await load(repo, filePath);
+      refreshCurrent();
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -155,14 +154,14 @@ export default function DocsStationPage() {
           repository: repo,
           filePath,
           content,
-          baseSha: data?.liveSha || '',
+          baseSha: template ? '' : data?.liveSha || '',
           prTitle: `docs: update ${filePath}`,
         }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Publish failed.');
       toast.success(`Opened PR #${json.data.prNumber} on GitHub`);
-      await load(repo, filePath);
+      refreshCurrent();
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -173,7 +172,10 @@ export default function DocsStationPage() {
   function applyTemplate(key) {
     const tpl = TEMPLATES[key];
     if (!tpl) return;
-    setFilePath(tpl.path);
+    if (data.files.includes(tpl.path)) { toast.error('A file already exists at ' + tpl.path); return; }
+    if (!confirmLeave()) return;
+    setTemplate(tpl);
+    setMode('markdown');
     setContent(tpl.content);
     toast.success(`Loaded ${key} template (${tpl.path})`);
   }
@@ -189,257 +191,186 @@ export default function DocsStationPage() {
   }
 
   return (
-    <AppShell repository={repo}>
-      <main className="space-y-5">
-        <header className="flex flex-col justify-between gap-4 border-b border-white/[0.07] pb-4 sm:flex-row sm:items-end">
-          <div>
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              GIT-NATIVE DOCUMENTATION STATION · /HQ/DOCS
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-100">Documentation</h1>
-            <p className="mt-1 text-xs text-zinc-400">
-              Edit repository Markdown, inspect Git diffs, and publish via Pull Request.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+    <AppShell repository={repo} wide>
+      <main className="min-w-0 space-y-5">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-100">Documentation</h1>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {data?.availableRepos?.length > 0 && (
-              <select
-                aria-label="Select repository"
-                className="h-8 rounded-lg border border-white/[0.1] bg-[#14161B] px-2.5 text-xs text-zinc-100"
-                value={repo}
-                onChange={e => { setRepo(e.target.value); setFilePath('README.md'); }}
-              >
-                {data.availableRepos.map(name => (
-                  <option key={name} value={name}>{name}</option>
-                ))}
+              <select aria-label="Select repository"
+                className="h-10 min-w-0 max-w-full rounded-lg border border-white/10 bg-[#14161B] px-3 text-sm text-zinc-100"
+                value={repo} disabled={loading}
+                onChange={e => { if (confirmLeave()) router.push('/hq/docs?repo=' + encodeURIComponent(e.target.value)); }}>
+                {data.availableRepos.map(name => <option key={name}>{name}</option>)}
               </select>
             )}
-            <Button variant="secondary" size="sm" onClick={exportMarkdown}>
-              <Download size={14} /> Export .md
-            </Button>
-            <Button variant="secondary" size="sm" onClick={saveDraft} disabled={saving}>
-              <Save size={14} /> {saving ? 'Saving…' : 'Save draft'}
-            </Button>
-            <Button variant="primary" size="sm" onClick={publishPr} disabled={publishing}>
-              <GitPullRequest size={14} /> {publishing ? 'Opening PR…' : 'Publish PR'}
-            </Button>
+            {manager && !loading && <select aria-label="New from template" value=""
+              className="h-10 rounded-lg border border-white/10 bg-[#14161B] px-3 text-sm text-zinc-100"
+              onChange={e => applyTemplate(e.target.value)}>
+              <option value="" disabled>New from template</option>
+              {Object.keys(TEMPLATES).map(key => <option key={key}>{key}</option>)}
+            </select>}
           </div>
         </header>
-
-        {error && (
-          <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-300">
-            {error}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* Left: File Tree & Templates */}
-          <Card className="h-fit lg:col-span-3">
-            <CardHeader>
-              <CardTitle className="text-xs uppercase tracking-wider text-zinc-400">Repository Docs</CardTitle>
-              <Button variant="ghost" size="icon" onClick={() => load(repo, filePath)} aria-label="Refresh files">
-                <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+        {error && <p role="alert" className="text-sm text-red-300">{error} <button onClick={reload} className="underline">Retry</button></p>}
+        {!data && loading && <LoadingRows label="Finding documentation"/>}
+        {data && <DocumentBrowser repo={repo} files={data.files} filePath={loading ? '' : filePath}
+          incomplete={data.incomplete} confirmLeave={confirmLeave} reload={() => { if (confirmLeave()) reload(); }}
+          actions={!loading && filePath && <>
+            <button className="doc-tool" onClick={exportMarkdown} aria-label="Export Markdown" title="Export Markdown"><Download size={16}/></button>
+            {editable && <>
+              <Button variant="secondary" size="sm" onClick={saveDraft} disabled={saving || publishing}>
+                <Save size={14} /> {saving ? 'Saving…' : 'Save draft'}
               </Button>
-            </CardHeader>
-            <CardContent className="space-y-3 p-3">
-              <div className="relative">
-                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500" />
-                <input
-                  className="h-8 w-full rounded-md border border-white/[0.08] bg-[#0C0D10] pl-8 pr-2.5 text-xs text-zinc-100 placeholder:text-zinc-500"
-                  placeholder="Filter /docs..."
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                />
-              </div>
-
-              <div className="max-h-[300px] space-y-0.5 overflow-y-auto">
-                {filteredFiles.map(path => (
-                  <button
-                    key={path}
-                    type="button"
-                    onClick={() => setFilePath(path)}
-                    className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left font-mono text-[11px] transition ${
-                      path === filePath
-                        ? 'bg-[#C8F65D]/15 text-[#C8F65D]'
-                        : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100'
-                    }`}
-                  >
-                    <FileText size={12} className="shrink-0" />
-                    <span className="truncate">{path}</span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="border-t border-white/[0.06] pt-3">
-                <p className="mb-2 font-mono text-[10px] uppercase text-zinc-500">Templates</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {Object.keys(TEMPLATES).map(key => (
-                    <Button key={key} variant="secondary" size="sm" onClick={() => applyTemplate(key)}>
-                      <Plus size={12} /> {key}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Center: Editor + Preview + Diff */}
-          <Card className="overflow-hidden lg:col-span-6">
-            <CardHeader className="flex-wrap gap-2 py-3">
-              <div className="flex items-center gap-2">
-                <code className="font-mono text-xs text-[#C8F65D]">{filePath}</code>
-                {data?.draft && <Badge tone="warning">{data.draft.status}</Badge>}
-              </div>
-              <div className="flex gap-1">
-                {[
-                  ['viewer', 'MD Viewer'],
-                  ['split', 'Split'],
-                  ['markdown', 'Markdown'],
-                  ['richtext', 'Rich Text'],
-                  ['diff', 'Git Diff'],
-                ].map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setMode(id)}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
-                      mode === id ? 'bg-[#C8F65D] text-[#0C0D10]' : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </CardHeader>
-
-            {mode === 'richtext' && editor && (
-              <div className="flex items-center gap-1 border-b border-white/[0.06] bg-[#101216] px-3 py-1.5">
-                <Button variant="ghost" size="icon" onClick={() => editor.chain().focus().toggleBold().run()} aria-label="Bold">
-                  <Bold size={13} />
-                </Button>
-                <Button variant="ghost" size="icon" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} aria-label="Heading">
-                  <Heading2 size={13} />
-                </Button>
-                <Button variant="ghost" size="icon" onClick={() => editor.chain().focus().toggleBulletList().run()} aria-label="Bullet list">
-                  <List size={13} />
-                </Button>
-                <Button variant="ghost" size="icon" onClick={() => editor.chain().focus().toggleCodeBlock().run()} aria-label="Code block">
-                  <Code size={13} />
-                </Button>
-              </div>
-            )}
-
-            <div className="min-h-[460px]">
-              {mode === 'viewer' && (
-                <div className="max-h-[560px] overflow-y-auto bg-[#14161B] p-5">
-                  <MarkdownViewer content={content} />
-                </div>
-              )}
-              {mode === 'split' && (
-                <div className="grid grid-cols-1 divide-y divide-white/[0.06] md:grid-cols-2 md:divide-x md:divide-y-0">
-                  <textarea
-                    aria-label="Markdown source"
-                    className="min-h-[460px] w-full resize-none bg-[#0C0D10] p-4 font-mono text-xs leading-relaxed text-zinc-200 focus:outline-none"
-                    value={content}
-                    onChange={e => setContent(e.target.value)}
-                  />
-                  <div className="max-h-[460px] overflow-y-auto bg-[#14161B] p-4">
-                    <MarkdownViewer content={content} />
-                  </div>
-                </div>
-              )}
-              {mode === 'markdown' && (
-                <textarea
-                  aria-label="Markdown source"
-                  className="min-h-[460px] w-full resize-none bg-[#0C0D10] p-4 font-mono text-xs leading-relaxed text-zinc-200 focus:outline-none"
-                  value={content}
-                  onChange={e => setContent(e.target.value)}
-                />
-              )}
-              {mode === 'richtext' && <EditorContent editor={editor} />}
-              {mode === 'diff' && (
-                <div className="max-h-[460px] overflow-auto bg-[#0C0D10] p-3 font-mono text-[11px]">
-                  {diffRows.map((row, idx) => (
-                    <div
-                      key={idx}
-                      className={
-                        row.type === 'add'
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : row.type === 'del'
-                            ? 'bg-red-500/15 text-red-300'
-                            : 'text-zinc-500'
-                      }
-                    >
-                      <span className="mr-2 inline-block w-3 select-none">
-                        {row.type === 'add' ? '+' : row.type === 'del' ? '-' : ' '}
-                      </span>
-                      {row.line || ' '}
+              {data.writeCapable && <Button variant="primary" size="sm" onClick={publishPr} disabled={saving || publishing}>
+                <GitPullRequest size={14} /> {publishing ? 'Opening PR…' : 'Publish PR'}
+              </Button>}
+            </>}
+          </>}>
+          {loading ? <LoadingRows label="Opening document"/> : data.fileError && !template && !data.draft ?
+            <p role="alert" className="text-sm text-zinc-300">{data.fileError} <button className="text-[#C8F65D]" onClick={reload}>Retry</button></p> :
+            !editable ? <div className="doc-reading"><MarkdownViewer content={content} base={base} filePath={filePath}/></div> :
+            <div className="min-w-0">
+                <Card className="overflow-hidden">
+                  <CardHeader className="flex-wrap gap-2 py-3">
+                    <div className="flex items-center gap-2">
+                      {!template && data?.draft && <Badge tone="warning">{data.draft.status}</Badge>}
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </Card>
+                    <div className="flex flex-wrap gap-1">
+                      {[
+                        ['viewer', 'MD Viewer'],
+                        ['split', 'Split'],
+                        ['markdown', 'Markdown'],
+                        ['richtext', 'Rich Text'],
+                        ['diff', 'Git Diff'],
+                      ].map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          aria-pressed={mode === id} onClick={() => setMode(id)}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                            mode === id ? 'bg-[#C8F65D] text-[#0C0D10]' : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </CardHeader>
 
-          {/* Right: Governance & Audit Inspector */}
-          <Card className="h-fit lg:col-span-3">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-zinc-400">
-                <ShieldCheck size={14} className="text-[#C8F65D]" /> Governance
-              </CardTitle>
-              {data?.liveUrl && (
-                <a href={data.liveUrl} target="_blank" rel="noreferrer" className="text-xs text-[#C8F65D] hover:underline">
-                  <ExternalLink size={13} />
-                </a>
-              )}
-            </CardHeader>
-            <CardContent className="space-y-4 text-xs">
-              <div className="space-y-1.5 rounded-lg border border-white/[0.07] bg-[#0C0D10] p-3">
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">Role</span>
-                  <span className="font-mono text-zinc-200">{data?.role || '—'}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">Base SHA</span>
-                  <span className="font-mono text-zinc-200">{data?.liveSha ? data.liveSha.slice(0, 7) : 'new file'}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">PR Publish</span>
-                  <span className="font-mono text-zinc-200">{data?.writeCapable ? 'Enabled' : 'Read-only'}</span>
-                </div>
-                {data?.draft?.prUrl && (
-                  <a
-                    href={data.draft.prUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-2 inline-flex items-center gap-1 font-semibold text-[#C8F65D] hover:underline"
-                  >
-                    Open PR #{data.draft.prNumber} <ExternalLink size={12} />
-                  </a>
-                )}
-              </div>
-
-              <div>
-                <p className="mb-2 font-mono text-[10px] uppercase text-zinc-500">Audit Log</p>
-                <div className="max-h-[240px] space-y-2 overflow-y-auto">
-                  {(data?.audits || []).length ? (
-                    data.audits.map(a => (
-                      <div key={a._id} className="rounded border border-white/[0.06] bg-[#0C0D10] p-2">
-                        <div className="flex justify-between font-mono text-[10px]">
-                          <span className="text-[#C8F65D]">{a.action}</span>
-                          <span className="text-zinc-500">{a.outcome}</span>
-                        </div>
-                        <div className="mt-0.5 truncate text-[11px] text-zinc-300">{a.filePath}</div>
+                  <div className="min-h-[460px]">
+                    {mode === 'viewer' && (
+                      <div className="doc-reading px-4">
+                        <MarkdownViewer content={content} base={base} filePath={filePath} />
                       </div>
-                    ))
-                  ) : (
-                    <p className="text-zinc-500">No documentation events yet.</p>
-                  )}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+                    )}
+                    {mode === 'split' && (
+                      <div className="grid grid-cols-1 divide-y divide-white/[0.06] md:grid-cols-2 md:divide-x md:divide-y-0">
+                        <textarea
+                          aria-label="Markdown source"
+                          className="min-h-[460px] w-full resize-none bg-[#0C0D10] p-4 font-mono text-xs leading-relaxed text-zinc-200 focus:outline-none"
+                          value={content}
+                          onChange={e => setContent(e.target.value)}
+                        />
+                        <div className="max-h-[460px] overflow-y-auto bg-[#14161B] p-4">
+                          <MarkdownViewer content={content} base={base} filePath={filePath} />
+                        </div>
+                      </div>
+                    )}
+                    {mode === 'markdown' && (
+                      <textarea
+                        aria-label="Markdown source"
+                        className="min-h-[460px] w-full resize-none bg-[#0C0D10] p-4 font-mono text-xs leading-relaxed text-zinc-200 focus:outline-none"
+                        value={content}
+                        onChange={e => setContent(e.target.value)}
+                      />
+                    )}
+                    {mode === 'richtext' && <DocsRichText content={content} setContent={setContent}/>}
+                    {mode === 'diff' && (
+                      <div className="max-h-[460px] overflow-auto bg-[#0C0D10] p-3 font-mono text-[11px]">
+                        {diffRows.map((row, idx) => (
+                          <div
+                            key={idx}
+                            className={
+                              row.type === 'add'
+                                ? 'bg-emerald-500/15 text-emerald-300'
+                                : row.type === 'del'
+                                  ? 'bg-red-500/15 text-red-300'
+                                  : 'text-zinc-500'
+                            }
+                          >
+                            <span className="mr-2 inline-block w-3 select-none">
+                              {row.type === 'add' ? '+' : row.type === 'del' ? '-' : ' '}
+                            </span>
+                            {row.line || ' '}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </Card>
+
+                <details className="mt-4"><summary className="mb-2 cursor-pointer text-xs text-zinc-400">Publishing details and history</summary>
+                <Card className="h-fit">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-1.5 text-xs uppercase tracking-wider text-zinc-400">
+                      <ShieldCheck size={14} className="text-[#C8F65D]" /> Governance
+                    </CardTitle>
+                    {data?.liveUrl && (
+                      <a aria-label="View file on GitHub" href={data.liveUrl} target="_blank" rel="noreferrer" className="text-xs text-[#C8F65D] hover:underline">
+                        <ExternalLink size={13} />
+                      </a>
+                    )}
+                  </CardHeader>
+                  <CardContent className="space-y-4 text-xs">
+                    <div className="space-y-1.5 rounded-lg border border-white/[0.07] bg-[#0C0D10] p-3">
+                      <div className="flex justify-between">
+                        <span className="text-zinc-500">Role</span>
+                        <span className="font-mono text-zinc-200">{data?.role || '—'}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-zinc-500">Base SHA</span>
+                        <span className="font-mono text-zinc-200">{data?.liveSha ? data.liveSha.slice(0, 7) : 'new file'}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-zinc-500">PR Publish</span>
+                        <span className="font-mono text-zinc-200">{data?.writeCapable ? 'Enabled' : 'Read-only'}</span>
+                      </div>
+                      {data?.draft?.prUrl && (
+                        <a
+                          href={data.draft.prUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-2 inline-flex items-center gap-1 font-semibold text-[#C8F65D] hover:underline"
+                        >
+                          Open PR #{data.draft.prNumber} <ExternalLink size={12} />
+                        </a>
+                      )}
+                    </div>
+
+                    <div>
+                      <p className="mb-2 font-mono text-[10px] uppercase text-zinc-500">Audit Log</p>
+                      <div className="max-h-[240px] space-y-2 overflow-y-auto">
+                        {(data?.audits || []).length ? (
+                          data.audits.map(a => (
+                            <div key={a._id} className="rounded border border-white/[0.06] bg-[#0C0D10] p-2">
+                              <div className="flex justify-between font-mono text-[10px]">
+                                <span className="text-[#C8F65D]">{a.action}</span>
+                                <span className="text-zinc-500">{a.outcome}</span>
+                              </div>
+                              <div className="mt-0.5 truncate text-[11px] text-zinc-300">{a.filePath}</div>
+                            </div>
+                          ))
+                        ) : (
+                          <p className="text-zinc-500">No documentation events yet.</p>
+                        )}
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+                </details>
+            </div>}
+        </DocumentBrowser>}
       </main>
     </AppShell>
   );

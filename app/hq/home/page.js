@@ -1,16 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { signInPath } from '@/lib/workspace-destination';
 import { LoadingRows } from '@/components/WorkspaceLoading';
-import { useContext, useEffect, useState } from 'react';
+import { Suspense, useContext, useEffect, useState } from 'react';
 import { ArrowUpRight, ChevronRight, GitPullRequest, MessageCircle, Plus, X } from 'lucide-react';
 import AppShell, { HomeCache } from '@/components/AppShell';
+import Inbox from '@/components/Inbox';
 import Identity from '@/components/Identity';
 
 const chat = '/hq/room/reviews';
-const guideKey = 'rexillar:home-guide:v1';
+
 
 function useResource(path) {
   const router = useRouter();
@@ -47,9 +48,19 @@ function State({ source, children }) {
 }
 
 export default function Home() {
+  return <Suspense fallback={<LoadingRows label="Opening Home"/>}><HomeView/></Suspense>;
+}
+
+function HomeView() {
+  return useSearchParams().get('view') === 'inbox' ? <AppShell><Inbox/></AppShell> : <Today/>;
+}
+
+function Today() {
   const profile = useResource('/api/auth/me');
   const work = useResource('/api/rexillar/my-work');
-  const feed = useResource('/api/rexillar/messages?channel=reviews');
+  const feed = useResource('/api/rexillar/messages?channel=reviews&recent=1');
+  const account = profile.data?.user?.githubLogin || profile.data?.user?._id;
+  const guideKey = 'rexillar:home-guide:v2:' + account;
   const [guide, setGuide] = useState(false);
   const [today, setToday] = useState('');
   const [greeting, setGreeting] = useState('Welcome');
@@ -57,16 +68,17 @@ export default function Home() {
     setToday(new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }));
     const hour = new Date().getHours();
     setGreeting(hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening');
+    if (!account) return;
     try { setGuide(!localStorage.getItem(guideKey)); } catch { setGuide(true); }
-  }, []);
+  }, [account, guideKey]);
   function dismiss() {
     setGuide(false);
-    try { localStorage.setItem(guideKey, 'done'); localStorage.setItem('rexillar:review-guide:v1', 'done'); } catch {}
+    try { localStorage.setItem(guideKey, 'done'); localStorage.setItem('rexillar:review-guide:v2:' + account, 'done'); } catch {}
   }
   const user = profile.data?.user;
   const first = user?.displayName?.trim().split(/\s+/)[0] || user?.githubLogin;
   const reviews = work.data?.reviews || [];
-  const recent = feed.data?.slice(-5).reverse() || [];
+  const recent = (feed.data || []).filter(row=>!row.deletedAt).slice(-5).reverse();
   return <AppShell><main className="rx-page rx-home">
     <header className="rx-welcome">
       <div>
@@ -81,13 +93,15 @@ export default function Home() {
       <strong>Start with one question</strong>
       <p>Paste a public commit link and ask what to check. Feedback stays in one thread.</p>
     </aside>}
+    <Inbox compact/>
     <div className="rx-columns">
       <section><div className="rx-between"><h2>Waiting for your review</h2>{reviews.length > 0 && <span className="rx-count">{reviews.length}</span>}</div>
-        {work.restricted ? <p className="rx-muted">Assigned reviews need team access. Ask a maintainer to invite you, or <Link className="rx-link" href={chat}>browse public discussions</Link>.</p> :
-        <State source={work}>{reviews.length ? reviews.map(row =>
+        {work.restricted ? <p className="rx-muted">Team review assignments require approval. <Link className="rx-link" href="/account">Check team access</Link>.</p> :
+        <State source={work}>{work.data?.status && work.data.status !== "cached" ? <p className="rx-muted">{work.data.status} <Link className="rx-link" href="/account">Check account</Link></p> : null}
+          {reviews.length ? reviews.map(row =>
           <a className="rx-row" key={row._id} href={row.url} target="_blank" rel="noreferrer">
             <GitPullRequest size={20}/><span><strong>{row.title}</strong><small>{row.repository} #{row.number}</small></span><ArrowUpRight size={17}/>
-          </a>) : <p className="rx-muted">You’re caught up. <Link className="rx-link" href="/rexillar?view=issues">Explore issues and PRs</Link></p>}</State>}
+          </a>) : work.data?.status && work.data.status !== "cached" ? null : <p className="rx-muted">No pending GitHub reviews in the last sync. <Link className="rx-link" href="/rexillar?view=issues">Explore issues and PRs</Link></p>}</State>}
       </section>
       <section><div className="rx-between"><h2>Recent discussions</h2><Link className="rx-link" href={chat}>View all</Link></div>
         <State source={feed}>{recent.length ? recent.map(row =>
