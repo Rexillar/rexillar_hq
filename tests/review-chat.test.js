@@ -251,6 +251,17 @@ it('scopes mention suggestions and keeps room access read only for viewers', asy
   expect((await directory('welcome')).status).toBe(403);
   expect((await post({ channel: 'welcome' })).status).toBe(403);
 });
+it('lets a viewer follow only a visible root and stores their preference without editing the message', async () => {
+  memberFor.mockResolvedValue({ role:'VIEWER' });
+  Message.findOneAndUpdate.mockResolvedValueOnce({});
+  expect((await mutate(PATCH, { channel:'welcome', following:true })).status).toBe(200);
+  expect(Message.findOneAndUpdate).toHaveBeenCalledWith(
+    { channel:'welcome', hiddenFor:{ $ne:'u1' }, _id:'a'.repeat(24), parentId:null, deletedAt:null },
+    { $addToSet:{ followedBy:'u1' }, $pull:{ unfollowedBy:'u1' } },
+    { timestamps:false },
+  );
+  expect((await mutate(PATCH, { channel:'maintainers', following:true })).status).toBe(403);
+});
 
 it('retries a reaction when a different participant updates it first', async () => {
   admitted([]);
