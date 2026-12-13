@@ -1,0 +1,37 @@
+name: Assign new issues
+
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  assign:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE_ASSIGNEE: jadeja-mohitrajsinh
+    steps:
+      - name: Verify assignee or assign the new issue
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            gh api --silent "repos/$GITHUB_REPOSITORY/assignees/$ISSUE_ASSIGNEE"
+            echo "$ISSUE_ASSIGNEE can be assigned to issues."
+            exit 0
+          fi
+
+          issue_number=$(jq -er '.issue.number' "$GITHUB_EVENT_PATH")
+          [[ "$issue_number" =~ ^[1-9][0-9]*$ ]]
+          issue="repos/$GITHUB_REPOSITORY/issues/$issue_number"
+          existing_assignees=$(gh api "$issue" --jq '.assignees | length')
+          if [[ "$existing_assignees" != "0" ]]; then
+            echo "Issue #$issue_number already has an assignee."
+            exit 0
+          fi
+
+          result=$(gh api --method POST "$issue/assignees" -f "assignees[]=$ISSUE_ASSIGNEE")
+          jq -e --arg login "$ISSUE_ASSIGNEE" 'any(.assignees[]; .login == $login)' <<< "$result" > /dev/null
