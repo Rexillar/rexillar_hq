@@ -85,6 +85,20 @@ it('refreshes the root feed without GitHub calls or replies', async () => {
   expect(Message.find).toHaveBeenCalledWith({ channel: 'reviews', hiddenFor:{$ne:'u1'}, parentId: null });
   expect(github).not.toHaveBeenCalled();
 });
+it('uses one lookahead row to distinguish an exact final page from more history', async () => {
+  const limit = vi.fn();
+  const rows = Array.from({length:51}, (_, index) => ({_id:String(51-index).padStart(24,'0')}));
+  Message.aggregate.mockResolvedValue([]);
+  Message.find.mockReturnValue({select:()=>({sort:()=>({limit})})});
+  limit.mockReturnValueOnce({lean:async()=>rows.slice()}).mockReturnValueOnce({lean:async()=>rows.slice(1)});
+  const latest = await (await GET({url:'https://hq.test/?channel=reviews'})).json();
+  const final = await (await GET({url:'https://hq.test/?channel=reviews&before=' + rows[0]._id})).json();
+  expect(latest.more).toBe(true);
+  expect(latest.data).toHaveLength(50);
+  expect(final.more).toBe(false);
+  expect(final.data).toHaveLength(50);
+  expect(limit.mock.calls).toEqual([[51],[51]]);
+});
 
 function admitted(rows) {
   member({admissionStatus:'ADMITTED',role:'ADMIN'});
