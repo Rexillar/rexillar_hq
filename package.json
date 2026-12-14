@@ -1,7 +1,7 @@
 {
-  "name": "recallgate",
-  "version": "1.0.0",
-  "description": "RecallGate — Versioned documentation release check built on the REXILLAR HQ workstation",
+  "name": "sentinel",
+  "version": "3.0.0",
+  "description": "Sentinel by Rexillar — Pre-merge policy regression review and GitHub-native engineering workstation",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
