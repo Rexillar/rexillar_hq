@@ -1,7 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
-import { AlertTriangle, Check, Copy, Play, RefreshCw, ShieldAlert, X } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  GitCommit,
+  Play,
+  RefreshCw,
+  ShieldAlert,
+  X,
+} from 'lucide-react';
 import {
   isPrReviewStale,
   runPrPolicyReview,
@@ -17,6 +26,13 @@ interface PrInfo {
   latestCommit?: string;
 }
 
+interface ChangedFile {
+  filename: string;
+  status: string;
+  additions: number;
+  deletions: number;
+}
+
 interface PrPolicyReviewPanelProps {
   pr: PrInfo;
   existingRecord?: PrPolicyReviewRecord | null;
@@ -30,21 +46,22 @@ export default function PrPolicyReviewPanel({
   onSaveRecord,
   onClose,
 }: PrPolicyReviewPanelProps) {
-  const baseCommit = pr.baseCommit || 'base-sha';
-  const latestCommit = pr.latestCommit || 'head-sha';
-
+  const [baseCommit, setBaseCommit] = useState<string>(pr.baseCommit || '');
+  const [latestCommit, setLatestCommit] = useState<string>(pr.latestCommit || '');
+  const [changedFiles, setChangedFiles] = useState<ChangedFile[]>([]);
   const [policyDocPath, setPolicyDocPath] = useState<string>(
-    existingRecord?.policyDocPath || 'docs/return-policy.md',
+    existingRecord?.policyDocPath || '',
   );
-  const [previousText, setPreviousText] = useState<string>(
-    CANONICAL_SCENARIO.previousPolicy.text,
-  );
-  const [candidateText, setCandidateText] = useState<string>(
-    CANONICAL_SCENARIO.proposedPolicy.text,
-  );
-  const [caseRevision] = useState<string>(
+  const [previousText, setPreviousText] = useState<string>('');
+  const [candidateText, setCandidateText] = useState<string>('');
+  const [inputSource, setInputSource] = useState<'github' | 'demo' | 'empty'>('empty');
+  const [loadingPr, setLoadingPr] = useState<boolean>(false);
+  const [fetchError, setFetchError] = useState<string>('');
+
+  const [caseRevision, setCaseRevision] = useState<string>(
     existingRecord?.caseRevision || CANONICAL_SCENARIO.id,
   );
+  const [revisionNote, setRevisionNote] = useState<string>('');
   const [intentConfirmed, setIntentConfirmed] = useState<boolean>(true);
   const [record, setRecord] = useState<PrPolicyReviewRecord | null>(existingRecord ?? null);
   const [draftComment, setDraftComment] = useState<string>(
@@ -53,16 +70,64 @@ export default function PrPolicyReviewPanel({
   const [confirmDraft, setConfirmDraft] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
 
-  const stale = record ? isPrReviewStale(record, latestCommit) : false;
+  const loadFromGitHub = useCallback(
+    async (overridePath?: string) => {
+      setLoadingPr(true);
+      setFetchError('');
+      try {
+        const query = new URLSearchParams({
+          repo: pr.repository,
+          pr: String(pr.number),
+        });
+        if (overridePath) query.set('path', overridePath);
+        const res = await fetch(`/api/hq/sentinel/pr-files?${query}`, {
+          credentials: 'include',
+        });
+        const body = await res.json();
+        if (!res.ok || !body.success) {
+          throw new Error(body.error || `HTTP ${res.status}`);
+        }
+        const data = body.data;
+        setBaseCommit(data.baseCommit || '');
+        setLatestCommit(data.latestCommit || '');
+        setChangedFiles(Array.isArray(data.changedFiles) ? data.changedFiles : []);
+        setPolicyDocPath(data.policyDocPath || '');
+        setPreviousText(data.previousText ?? '');
+        setCandidateText(data.candidateText ?? '');
+        setInputSource('github');
+      } catch (err) {
+        setFetchError(
+          err instanceof Error ? err.message : 'Unable to fetch PR files from GitHub.',
+        );
+      } finally {
+        setLoadingPr(false);
+      }
+    },
+    [pr.repository, pr.number],
+  );
+
+  useEffect(() => {
+    loadFromGitHub(existingRecord?.policyDocPath || undefined);
+  }, [loadFromGitHub, existingRecord?.policyDocPath]);
+
+  const loadDemoScenario = () => {
+    setFetchError('');
+    setPolicyDocPath('docs/return-policy.md');
+    setPreviousText(CANONICAL_SCENARIO.previousPolicy.text);
+    setCandidateText(CANONICAL_SCENARIO.proposedPolicy.text);
+    setInputSource('demo');
+  };
+
+  const stale = record && latestCommit ? isPrReviewStale(record, latestCommit) : false;
 
   const handleRun = () => {
     const next = runPrPolicyReview({
       repository: pr.repository,
       prNumber: pr.number,
       prTitle: pr.title,
-      baseCommit,
-      latestCommit,
-      policyDocPath,
+      baseCommit: baseCommit || 'unrecorded-base',
+      latestCommit: latestCommit || 'unrecorded-head',
+      policyDocPath: policyDocPath || 'unknown-doc',
       previousText,
       candidateText,
       caseRevision,
@@ -73,6 +138,13 @@ export default function PrPolicyReviewPanel({
     setConfirmDraft(false);
     setCopied(false);
     onSaveRecord(next);
+  };
+
+  const handleConfirmNewRevision = () => {
+    if (!revisionNote.trim()) return;
+    const nextRev = `${CANONICAL_SCENARIO.id}-${Date.now().toString(36)}`;
+    setCaseRevision(nextRev);
+    setIntentConfirmed(true);
   };
 
   const handleCopyDraft = async () => {
@@ -98,20 +170,57 @@ export default function PrPolicyReviewPanel({
           <h2 className="mt-1 text-base font-semibold text-white">
             #{pr.number} · {pr.title}
           </h2>
-          <p className="mt-0.5 font-mono text-xs text-zinc-400">
-            {pr.repository} · base {baseCommit.slice(0, 7)} → latest {latestCommit.slice(0, 7)} · suite{' '}
-            {caseRevision}
+          <p className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-xs text-zinc-400">
+            <GitCommit size={12} />
+            <span>
+              {pr.repository} · base {baseCommit ? baseCommit.slice(0, 7) : 'pending'} → latest{' '}
+              {latestCommit ? latestCommit.slice(0, 7) : 'pending'} · suite {caseRevision}
+            </span>
+            <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-zinc-300">
+              {inputSource === 'github'
+                ? 'Source: GitHub PR commits'
+                : inputSource === 'demo'
+                  ? 'Source: Built-in demo scenario'
+                  : 'Source: Not loaded'}
+            </span>
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close policy review panel"
-          className="rounded-md border border-white/[0.1] p-1.5 text-zinc-400 hover:bg-white/[0.05] hover:text-white"
-        >
-          <X size={16} />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => loadFromGitHub(policyDocPath || undefined)}
+            disabled={loadingPr}
+            className="inline-flex items-center gap-1 rounded-md border border-white/[0.1] px-2.5 py-1 text-xs text-zinc-300 hover:bg-white/[0.05]"
+          >
+            <RefreshCw size={12} className={loadingPr ? 'animate-spin' : ''} />
+            {loadingPr ? 'Loading PR…' : 'Reload PR commits'}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close policy review panel"
+            className="rounded-md border border-white/[0.1] p-1.5 text-zinc-400 hover:bg-white/[0.05] hover:text-white"
+          >
+            <X size={16} />
+          </button>
+        </div>
       </div>
+
+      {fetchError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+        >
+          <span>GitHub PR read unavailable ({fetchError}).</span>
+          <button
+            type="button"
+            onClick={loadDemoScenario}
+            className="rounded border border-amber-400/40 px-2.5 py-1 font-medium text-amber-100 hover:bg-amber-500/20"
+          >
+            Load built-in demo scenario
+          </button>
+        </div>
+      )}
 
       {stale && (
         <div
@@ -120,7 +229,8 @@ export default function PrPolicyReviewPanel({
         >
           <span className="inline-flex items-center gap-1.5">
             <AlertTriangle size={14} />
-            PR commit changed ({record?.latestCommit.slice(0, 7)} → {latestCommit.slice(0, 7)}). Saved review is stale.
+            PR commit changed ({record?.latestCommit.slice(0, 7)} → {latestCommit.slice(0, 7)}).
+            Saved review is stale.
           </span>
           <button
             type="button"
@@ -133,16 +243,33 @@ export default function PrPolicyReviewPanel({
       )}
 
       <div className="grid gap-3 md:grid-cols-2">
-        <label className="block text-xs text-zinc-400">
-          Policy document path
-          <input
-            type="text"
-            value={policyDocPath}
-            onChange={e => setPolicyDocPath(e.target.value)}
-            className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0C0D10] px-3 py-1.5 font-mono text-xs text-zinc-100"
-          />
-        </label>
-        <div className="flex items-end justify-between gap-2">
+        <div>
+          <label className="block text-xs text-zinc-400">
+            Policy document in PR
+            {changedFiles.length > 0 ? (
+              <select
+                value={policyDocPath}
+                onChange={e => loadFromGitHub(e.target.value)}
+                className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0C0D10] px-3 py-1.5 font-mono text-xs text-zinc-100"
+              >
+                {changedFiles.map(f => (
+                  <option key={f.filename} value={f.filename}>
+                    {f.filename} ({f.status}, +{f.additions}/-{f.deletions})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={policyDocPath}
+                onChange={e => setPolicyDocPath(e.target.value)}
+                placeholder="docs/return-policy.md"
+                className="mt-1 w-full rounded-md border border-white/[0.1] bg-[#0C0D10] px-3 py-1.5 font-mono text-xs text-zinc-100"
+              />
+            )}
+          </label>
+        </div>
+        <div className="flex flex-wrap items-end justify-between gap-2">
           <label className="inline-flex items-center gap-2 pb-1.5 text-xs text-zinc-300">
             <input
               type="checkbox"
@@ -155,17 +282,40 @@ export default function PrPolicyReviewPanel({
           <button
             type="button"
             onClick={handleRun}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#C8F65D] px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:opacity-90"
+            disabled={!candidateText.trim()}
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#C8F65D] px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:opacity-90 disabled:opacity-40"
           >
             <Play size={13} /> Run policy review
           </button>
         </div>
       </div>
 
+      {/* Reviewer authority: explicit case revision */}
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.06] bg-[#0C0D10] px-3 py-2 text-xs">
+        <span className="text-zinc-400">
+          Changing PR wording never alters approved expectations. To record an intentional expectation change:
+        </span>
+        <input
+          type="text"
+          value={revisionNote}
+          onChange={e => setRevisionNote(e.target.value)}
+          placeholder="Policy owner reason for new case revision..."
+          className="min-w-[220px] flex-1 rounded border border-white/[0.1] bg-[#14161B] px-2.5 py-1 text-xs text-zinc-100"
+        />
+        <button
+          type="button"
+          onClick={handleConfirmNewRevision}
+          disabled={!revisionNote.trim()}
+          className="rounded border border-white/[0.15] px-2.5 py-1 text-xs font-medium text-zinc-200 disabled:opacity-40"
+        >
+          Record case revision
+        </button>
+      </div>
+
       <div className="grid gap-3 md:grid-cols-2">
         <div>
           <label className="block text-xs text-zinc-400">
-            Base commit policy wording
+            Base commit policy wording ({baseCommit ? baseCommit.slice(0, 7) : 'base'})
             <textarea
               rows={5}
               value={previousText}
@@ -176,13 +326,13 @@ export default function PrPolicyReviewPanel({
         </div>
         <div>
           <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>PR candidate policy wording</span>
+            <span>Head commit policy wording ({latestCommit ? latestCommit.slice(0, 7) : 'head'})</span>
             <button
               type="button"
               onClick={() => setCandidateText(CANONICAL_SCENARIO.targetedFixPolicy.text)}
               className="text-[#C8F65D] hover:underline"
             >
-              Load targeted fix
+              Test targeted fix locally
             </button>
           </div>
           <textarea
@@ -200,9 +350,7 @@ export default function PrPolicyReviewPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-2 text-sm font-semibold">
               <ShieldAlert size={15} className="text-[#C8F65D]" />
-              <span>
-                Advisory Result: {record.review.recommendation}
-              </span>
+              <span>Advisory Result: {record.review.recommendation}</span>
             </div>
             <span className="font-mono text-[11px] text-zinc-400">
               Regressions: {record.review.counts.regressions} · Needs review:{' '}
@@ -237,7 +385,7 @@ export default function PrPolicyReviewPanel({
                 <p className="mt-1 font-mono text-[11px] text-zinc-500">
                   {item.clause
                     ? `Clause (${item.clause.heading}, line ${item.clause.line}): "${item.clause.text}"`
-                    : `Missing evidence: ${item.missingEvidence ?? 'None'}`}
+                    : `Missing evidence: ${item.missingEvidence ?? 'No matching clause'}`}
                 </p>
               </div>
             ))}
