@@ -1,7 +1,7 @@
 {
-  "name": "sentinel",
-  "version": "3.0.0",
-  "description": "Sentinel by Rexillar — Pre-merge policy regression review and GitHub-native engineering workstation",
+  "name": "rexillar-hq",
+  "version": "1.0.0",
+  "description": "REXILLAR HQ — GitHub-native engineering workstation for software organizations",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -12,7 +12,6 @@
     "test:e2e": "playwright test",
     "test:a11y": "playwright test --grep \"Accessibility|axe-core\"",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
-    "recallgate": "node scripts/recallgate.mjs",
     "build:apk": "powershell -ExecutionPolicy Bypass -File ./scripts/build-apk.ps1",
     "build:apk:sh": "bash ./scripts/build-apk.sh",
     "migrate:rexillar": "node --env-file-if-exists=.env.local ./scripts/migrate-rexillar-ops.mjs"

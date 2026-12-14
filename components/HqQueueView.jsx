@@ -2,15 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ExternalLink, Filter, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ExternalLink, Filter, RefreshCw } from 'lucide-react';
 import AppShell from '@/components/AppShell';
-import PrPolicyReviewPanel from '@/components/PrPolicyReviewPanel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { isPrReviewStale, prReviewKey } from '@/lib/sentinel-pr';
-
-const PR_REVIEWS_STORAGE_KEY = 'sentinel_pr_reviews_v1';
 
 export default function HqQueueView({ kind }) {
   const isRelease = kind === 'pull';
@@ -19,29 +15,6 @@ export default function HqQueueView({ kind }) {
   const [repo, setRepo] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [selectedPr, setSelectedPr] = useState(null);
-  const [prReviews, setPrReviews] = useState({});
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(PR_REVIEWS_STORAGE_KEY);
-      if (saved) setPrReviews(JSON.parse(saved));
-    } catch {
-      // Ignore storage read errors
-    }
-  }, []);
-
-  const handleSavePrReview = useCallback(record => {
-    setPrReviews(prev => {
-      const next = { ...prev, [record.key]: record };
-      try {
-        window.localStorage.setItem(PR_REVIEWS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage write errors
-      }
-      return next;
-    });
-  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -143,56 +116,32 @@ export default function HqQueueView({ kind }) {
                 <div className="hq-skeleton" />
               </div>
             ) : records.length ? (
-              records.map(item => {
-                const key = prReviewKey(item.repository, item.number);
-                const savedReview = prReviews[key];
-                const latestSha = item.headSha || item.latestCommit || '';
-                const stale = savedReview ? isPrReviewStale(savedReview, latestSha) : false;
-                return (
-                  <div
-                    key={item._id}
-                    className="grid grid-cols-1 items-center gap-3 px-5 py-3.5 transition-colors hover:bg-white/[0.03] md:grid-cols-12"
-                  >
-                    <div className="min-w-0 md:col-span-5">
-                      <a
-                        href={item.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-2 text-sm font-semibold text-zinc-100 hover:underline"
-                      >
-                        <span className="truncate">#{item.number} · {item.title}</span>
-                        <ExternalLink size={12} className="shrink-0 text-zinc-500" />
-                      </a>
-                      <p className="mt-0.5 truncate text-xs text-zinc-500">
-                        {item.labels?.length ? item.labels.join(' · ') : item.recommendation?.reason || 'No labels'}
-                      </p>
+              records.map(item => (
+                <a
+                  key={item._id}
+                  href={item.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="grid grid-cols-1 items-center gap-3 px-5 py-3.5 transition-colors hover:bg-white/[0.03] md:grid-cols-12"
+                >
+                  <div className="min-w-0 md:col-span-6">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+                      <span className="truncate">#{item.number} · {item.title}</span>
+                      <ExternalLink size={12} className="shrink-0 text-zinc-500" />
                     </div>
-                    <div className="font-mono text-xs text-zinc-400 md:col-span-2">{item.repository}</div>
-                    <div className="text-xs text-zinc-300 md:col-span-2">
-                      {(isRelease ? item.requestedReviewers : item.assignees)?.join(', ') || (isRelease ? 'No review requested' : 'Unassigned')}
-                    </div>
-                    <div className="flex items-center justify-end gap-2 md:col-span-3">
-                      {isRelease && (
-                        <>
-                          {savedReview && (
-                            <Badge tone={stale ? 'warning' : savedReview.review.recommendation === 'Approve' ? 'success' : 'danger'}>
-                              {stale ? 'Stale' : savedReview.review.recommendation}
-                            </Badge>
-                          )}
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => setSelectedPr(item)}
-                          >
-                            <ShieldCheck size={13} /> Policy Review
-                          </Button>
-                        </>
-                      )}
-                      <Badge tone="success">{item.state}</Badge>
-                    </div>
+                    <p className="mt-0.5 truncate text-xs text-zinc-500">
+                      {item.labels?.length ? item.labels.join(' · ') : item.recommendation?.reason || 'No labels'}
+                    </p>
                   </div>
-                );
-              })
+                  <div className="font-mono text-xs text-zinc-400 md:col-span-3">{item.repository}</div>
+                  <div className="text-xs text-zinc-300 md:col-span-2">
+                    {(isRelease ? item.requestedReviewers : item.assignees)?.join(', ') || (isRelease ? 'No review requested' : 'Unassigned')}
+                  </div>
+                  <div className="flex justify-end md:col-span-1">
+                    <Badge tone="success">{item.state}</Badge>
+                  </div>
+                </a>
+              ))
             ) : (
               <p className="px-5 py-8 text-center text-xs text-zinc-500">
                 No synchronized open {isRelease ? 'pull requests' : 'issues'} match this view.
@@ -200,21 +149,6 @@ export default function HqQueueView({ kind }) {
             )}
           </CardContent>
         </Card>
-
-        {isRelease && selectedPr && (
-          <PrPolicyReviewPanel
-            pr={{
-              repository: selectedPr.repository,
-              number: selectedPr.number,
-              title: selectedPr.title,
-              baseCommit: selectedPr.baseSha || 'base-sha',
-              latestCommit: selectedPr.headSha || 'head-sha',
-            }}
-            existingRecord={prReviews[prReviewKey(selectedPr.repository, selectedPr.number)] ?? null}
-            onSaveRecord={handleSavePrReview}
-            onClose={() => setSelectedPr(null)}
-          />
-        )}
       </main>
     </AppShell>
   );

@@ -19,8 +19,6 @@ export default function LandingPage() {
       <nav aria-label="Primary navigation">
         <Link href="/" aria-label="REXILLAR HQ home"><Logo /></Link>
         <div className={styles.links}>
-          <Link href="/sentinel">Sentinel</Link>
-          <Link href="/recallgate">RecallGate</Link>
           <a href="#product">Product</a>
           <a href="#workflow">Workflow</a>
           <a href="https://github.com/Rexillar">GitHub <ArrowUpRight size={14}/></a>
@@ -31,11 +29,9 @@ export default function LandingPage() {
     <section className={styles.hero}>
       <div className={styles.copy}>
         <p><GitPullRequest size={16}/> GitHub code reviews</p>
-        <h1>Sentinel by Rexillar.<br/><em>Policy impact verified.</em></h1>
-        <div>Review the customer impact of a policy change before merging it — powered by RecallGate evidence checks on REXILLAR HQ.</div>
-        <Link href="/sentinel">Open Sentinel <ArrowRight size={17}/></Link>
-        <Link href="/recallgate">Open RecallGate</Link>
-        <Link href="/demo">Explore demo</Link>
+        <h1>Every change.<br/><em>One thread.</em></h1>
+        <div>Find what needs review, share a commit and keep the conversation beside the code in REXILLAR HQ.</div>
+        <Link href="/demo">Explore demo <ArrowRight size={17}/></Link>
         <Link href="/explore/architecture">Browse public repositories</Link>
       </div>
       <div className={styles.preview}><ProductPreview /></div>
