@@ -1,7 +1,7 @@
 {
-  "name": "rexillar-hq",
+  "name": "recallgate",
   "version": "1.0.0",
-  "description": "REXILLAR HQ — GitHub-native engineering workstation for software organizations",
+  "description": "RecallGate — Versioned documentation release check built on the REXILLAR HQ workstation",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
