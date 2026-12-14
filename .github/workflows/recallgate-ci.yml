@@ -1,0 +1,43 @@
+name: RecallGate CI
+
+on:
+  push:
+    branches: [main, feat/recallgate]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Verify CLI positive and negative controls
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const os = require("node:os");
+            const path = require("node:path");
+            const { spawnSync } = require("node:child_process");
+
+            const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rg-"));
+            fs.writeFileSync(path.join(dir, "v312.md"), "# Pool\n\nUses os.cpu_count().\n");
+            fs.writeFileSync(path.join(dir, "v313.md"), "# Pool\n\nUses os.process_cpu_count().\n");
+            fs.writeFileSync(path.join(dir, "suite.json"), JSON.stringify([{
+              id: "pool-313",
+              question: "What determines default workers?",
+              targetVersion: "3.13",
+              requiredText: "os.process_cpu_count()",
+              forbiddenVersions: ["3.12"]
+            }]));
+
+            const pass = spawnSync("node", ["scripts/recallgate.mjs", "--suite", path.join(dir, "suite.json"), "--doc", "3.12", path.join(dir, "v312.md"), "--doc", "3.13", path.join(dir, "v313.md"), "--strategy", "route_version"]);
+            if (pass.status !== 0) throw new Error("Expected exit 0, got " + pass.status);
+
+            const hold = spawnSync("node", ["scripts/recallgate.mjs", "--suite", path.join(dir, "suite.json"), "--doc", "3.12", path.join(dir, "v312.md"), "--doc", "3.13", path.join(dir, "v313.md"), "--strategy", "mixed"]);
+            if (hold.status !== 1) throw new Error("Expected negative control exit 1, got " + hold.status);
+          '

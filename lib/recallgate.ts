@@ -105,6 +105,7 @@ export interface ComparisonResult {
   candidateVerdict: Verdict;
   baselineStrategy: Strategy;
   candidateStrategy: Strategy;
+  configChanges: string[];
   regressions: string[];
   repairs: string[];
   continuingFailures: string[];
@@ -324,21 +325,46 @@ export function parseSuite(raw: unknown): TestCase[] {
   return cases;
 }
 
-export function validateSuiteAgainstCorpus(cases: TestCase[], passages: Passage[]): void {
+export function normalizeVersionLabel(
+  version: string,
+  aliases: Record<string, string> = {},
+): string {
+  const trimmed = version.trim();
+  return aliases[trimmed] ?? trimmed;
+}
+
+export function validateSuiteAgainstCorpus(
+  cases: TestCase[],
+  passages: Passage[],
+  supportedVersions?: string[],
+): void {
   const byVersion = new Map<string, Passage[]>();
   for (const p of passages) {
+    if (!p.version || !p.version.trim()) {
+      throw new ValidationError(null, 'version', `passage '${p.id}' has empty or ambiguous version metadata`);
+    }
     const list = byVersion.get(p.version) ?? [];
     list.push(p);
     byVersion.set(p.version, list);
   }
 
+  const allowed = supportedVersions ? new Set(supportedVersions.map(v => v.trim()).filter(Boolean)) : null;
+
   for (const c of cases) {
-    const pool = byVersion.get(c.targetVersion);
-    if (!pool || pool.length === 0) {
+    if (allowed && !allowed.has(c.targetVersion)) {
       throw new ValidationError(
         c.id,
         'targetVersion',
-        `target version '${c.targetVersion}' is not present in the corpus`,
+        `target version '${c.targetVersion}' is not in confirmed supported versions (${Array.from(allowed).join(', ')})`,
+      );
+    }
+    const pool = byVersion.get(c.targetVersion);
+    if (!pool || pool.length === 0) {
+      const available = Array.from(byVersion.keys()).join(', ') || 'none';
+      throw new ValidationError(
+        c.id,
+        'targetVersion',
+        `target version '${c.targetVersion}' is not present in the corpus (available: ${available})`,
       );
     }
     const needle = c.requiredText.toLowerCase();
@@ -593,19 +619,27 @@ export function evaluateSuite(
     allowTunedPreset?: boolean;
     expansionTerms?: Record<string, string>;
     corpusHashes?: Record<string, string>;
+    supportedVersions?: string[];
+    versionAliases?: Record<string, string>;
     retriever?: (testCase: TestCase, topK: number) => RankedPassage[] | null;
   } = {},
 ): Report {
   const strategy = options.strategy ?? 'route_version';
   const topK = validateTopK(options.topK ?? 3);
+  const aliases = options.versionAliases ?? {};
+  const normalizedPassages =
+    Object.keys(aliases).length > 0
+      ? passages.map(p => ({ ...p, version: normalizeVersionLabel(p.version, aliases) }))
+      : passages;
+
   if (!options.retriever) {
-    validateSuiteAgainstCorpus(cases, passages);
+    validateSuiteAgainstCorpus(cases, normalizedPassages, options.supportedVersions);
   }
 
   const results = cases.map(c => {
     const ranked = options.retriever
       ? options.retriever(c, topK)
-      : retrieveForCase(passages, c, {
+      : retrieveForCase(normalizedPassages, c, {
           strategy,
           topK,
           allowTunedPreset: options.allowTunedPreset,
@@ -623,7 +657,7 @@ export function evaluateSuite(
     topK,
     tokenizer: TOKENIZER_NAME,
     chunking: CHUNKING_NAME,
-    corpusHashes: options.corpusHashes ?? computeCorpusHashes(passages),
+    corpusHashes: options.corpusHashes ?? computeCorpusHashes(normalizedPassages),
     suiteHash: canonicalSuiteHash(cases),
     counts: {
       total: results.length,
@@ -636,12 +670,54 @@ export function evaluateSuite(
   };
 }
 
+export function validateReportBundle(raw: unknown): Report {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new ValidationError(null, 'report', 'report bundle must be a JSON object');
+  }
+  const obj = raw as Record<string, unknown>;
+  if (obj.schemaVersion !== REPORT_SCHEMA_VERSION) {
+    throw new ValidationError(
+      null,
+      'schemaVersion',
+      `unsupported schemaVersion '${String(obj.schemaVersion ?? '')}' (expected '${REPORT_SCHEMA_VERSION}')`,
+    );
+  }
+  if (!['PASS', 'HOLD', 'UNKNOWN'].includes(String(obj.verdict))) {
+    throw new ValidationError(null, 'verdict', 'verdict must be PASS, HOLD, or UNKNOWN');
+  }
+  if (!STRATEGIES.includes(obj.strategy as Strategy)) {
+    throw new ValidationError(null, 'strategy', `unknown strategy '${String(obj.strategy ?? '')}'`);
+  }
+  validateTopK(Number(obj.topK));
+  if (typeof obj.suiteHash !== 'string' || !obj.suiteHash.trim()) {
+    throw new ValidationError(null, 'suiteHash', 'missing suiteHash');
+  }
+  if (!obj.corpusHashes || typeof obj.corpusHashes !== 'object' || Array.isArray(obj.corpusHashes)) {
+    throw new ValidationError(null, 'corpusHashes', 'missing corpusHashes map');
+  }
+  if (!Array.isArray(obj.results)) {
+    throw new ValidationError(null, 'results', 'results must be an array');
+  }
+  return obj as unknown as Report;
+}
+
 export function compareReports(baseline: Report, candidate: Report): ComparisonResult {
   if (baseline.suiteHash !== candidate.suiteHash) {
     throw new Error('Cannot compare reports: suiteHash differs between baseline and candidate');
   }
   if (baseline.topK !== candidate.topK) {
     throw new Error('Cannot compare reports: topK differs between baseline and candidate');
+  }
+
+  const configChanges: string[] = [];
+  if (baseline.strategy !== candidate.strategy) {
+    configChanges.push(`strategy: ${baseline.strategy} -> ${candidate.strategy}`);
+  }
+  if (baseline.tokenizer !== candidate.tokenizer) {
+    configChanges.push(`tokenizer: ${baseline.tokenizer} -> ${candidate.tokenizer}`);
+  }
+  if (JSON.stringify(baseline.corpusHashes) !== JSON.stringify(candidate.corpusHashes)) {
+    configChanges.push('corpusHashes changed between baseline and candidate');
   }
 
   const candById = new Map(candidate.results.map(r => [r.caseId, r]));
@@ -672,6 +748,7 @@ export function compareReports(baseline: Report, candidate: Report): ComparisonR
     candidateVerdict: candidate.verdict,
     baselineStrategy: baseline.strategy,
     candidateStrategy: candidate.strategy,
+    configChanges,
     regressions,
     repairs,
     continuingFailures,

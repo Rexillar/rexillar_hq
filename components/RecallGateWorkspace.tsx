@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -11,7 +11,9 @@ import {
   FlaskConical,
   HelpCircle,
   Play,
+  Plus,
   RotateCcw,
+  Trash2,
   Upload,
   XCircle,
 } from 'lucide-react';
@@ -25,6 +27,7 @@ import {
   parseSuite,
   reevaluateReport,
   retrieveForCase,
+  validateReportBundle,
   type CaseResult,
   type ComparisonResult,
   type Report,
@@ -85,10 +88,58 @@ export default function RecallGateWorkspace() {
   const [reEvalWarnings, setReEvalWarnings] = useState<string[]>([]);
   const [importedNotice, setImportedNotice] = useState<string | null>(null);
 
+  const STORAGE_KEY = 'recallgate_workspace_draft_v1';
+
+  const [supportedVersionsInput, setSupportedVersionsInput] = useState<string>(
+    `${PYTHON_BENCHMARK_PRESET.baselineVersion}, ${PYTHON_BENCHMARK_PRESET.candidateVersion}`,
+  );
+  const [aliasesInput, setAliasesInput] = useState<string>('');
+
+  // Interactive Add Case form
+  const [newCaseId, setNewCaseId] = useState<string>('');
+  const [newCaseQuestion, setNewCaseQuestion] = useState<string>('');
+  const [newCaseTarget, setNewCaseTarget] = useState<string>(PYTHON_BENCHMARK_PRESET.baselineVersion);
+  const [newCaseRequired, setNewCaseRequired] = useState<string>('');
+  const [newCaseForbidden, setNewCaseForbidden] = useState<string>(PYTHON_BENCHMARK_PRESET.candidateVersion);
+
   // Custom probe wording (excluded from approved suite)
   const [probeText, setProbeText] = useState<string>('');
   const [probeTargetVersion, setProbeTargetVersion] = useState<string>('3.12');
   const [probeResults, setProbeResults] = useState<ReturnType<typeof retrieveForCase> | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (!saved) return;
+      const parsed = JSON.parse(saved);
+      if (parsed.baseVersion) setBaseVersion(parsed.baseVersion);
+      if (parsed.candVersion) setCandVersion(parsed.candVersion);
+      if (parsed.baseDoc) setBaseDoc(parsed.baseDoc);
+      if (parsed.candDoc) setCandDoc(parsed.candDoc);
+      if (parsed.suiteJson) setSuiteJson(parsed.suiteJson);
+      if (parsed.supportedVersionsInput) setSupportedVersionsInput(parsed.supportedVersionsInput);
+    } catch {
+      // Ignore corrupted local draft
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          baseVersion,
+          candVersion,
+          baseDoc,
+          candDoc,
+          suiteJson,
+          supportedVersionsInput,
+        }),
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [baseVersion, candVersion, baseDoc, candDoc, suiteJson, supportedVersionsInput]);
 
   const loadPreset = (preset: RecallGatePreset) => {
     setMode('benchmark');
@@ -98,6 +149,7 @@ export default function RecallGateWorkspace() {
     setBaseDoc(preset.baselineText);
     setCandDoc(preset.candidateText);
     setSuiteJson(JSON.stringify(preset.cases, null, 2));
+    setSupportedVersionsInput(`${preset.baselineVersion}, ${preset.candidateVersion}`);
     setSelectedCaseId(preset.cases[0]?.id ?? '');
     setProbeTargetVersion(preset.baselineVersion);
     setProbeText(preset.cases[0]?.question ?? '');
@@ -136,17 +188,31 @@ export default function RecallGateWorkspace() {
           ? PYTHON_BENCHMARK_PRESET.expansionTerms
           : undefined;
 
+      const supportedVersions = supportedVersionsInput
+        .split(',')
+        .map(v => v.trim())
+        .filter(Boolean);
+      const versionAliases: Record<string, string> = {};
+      for (const pair of aliasesInput.split(',')) {
+        const [alias, target] = pair.split('=').map(s => s?.trim());
+        if (alias && target) versionAliases[alias] = target;
+      }
+
       const bReport = evaluateSuite(cases, passages, {
         strategy: bStrat,
         topK,
         allowTunedPreset,
         expansionTerms,
+        supportedVersions: supportedVersions.length > 0 ? supportedVersions : undefined,
+        versionAliases,
       });
       const cReport = evaluateSuite(cases, passages, {
         strategy: cStrat,
         topK,
         allowTunedPreset,
         expansionTerms,
+        supportedVersions: supportedVersions.length > 0 ? supportedVersions : undefined,
+        versionAliases,
       });
 
       setBaselineReport(bReport);
@@ -171,6 +237,43 @@ export default function RecallGateWorkspace() {
     setReEvalWarnings([]);
     setImportedNotice(null);
     setProbeResults(null);
+  };
+
+  const handleClearLocalData = () => {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+    loadPreset(PYTHON_BENCHMARK_PRESET);
+    handleReset();
+    setImportedNotice('Cleared local draft data and restored default Python benchmark.');
+  };
+
+  const handleAddCase = () => {
+    setErrorMsg(null);
+    try {
+      const existing = JSON.parse(suiteJson);
+      const list = Array.isArray(existing) ? existing : [];
+      const nextCase = {
+        id: newCaseId.trim(),
+        question: newCaseQuestion.trim(),
+        targetVersion: newCaseTarget.trim(),
+        requiredText: newCaseRequired,
+        forbiddenVersions: newCaseForbidden
+          .split(',')
+          .map(v => v.trim())
+          .filter(Boolean),
+      };
+      const updated = [...list, nextCase];
+      parseSuite(updated);
+      setSuiteJson(JSON.stringify(updated, null, 2));
+      setNewCaseId('');
+      setNewCaseQuestion('');
+      setNewCaseRequired('');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to add case');
+    }
   };
 
   const handleFileUpload = async (
@@ -209,8 +312,10 @@ export default function RecallGateWorkspace() {
     setReEvalWarnings([]);
     try {
       const parsed = JSON.parse(await file.text());
-      const savedCandidate: Report = parsed.candidate ?? parsed;
-      const savedBaseline: Report | null = parsed.baseline ?? null;
+      const savedCandidate: Report = validateReportBundle(parsed.candidate ?? parsed);
+      const savedBaseline: Report | null = parsed.baseline
+        ? validateReportBundle(parsed.baseline)
+        : null;
       const currentCases = parseSuite(JSON.parse(suiteJson));
       const { report: recomputedCand, warnings } = reevaluateReport(savedCandidate, currentCases);
       setCandidateReport(recomputedCand);
@@ -535,6 +640,90 @@ export default function RecallGateWorkspace() {
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
               Reset
             </button>
+            <button
+              type="button"
+              onClick={handleClearLocalData}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              Clear local data
+            </button>
+          </div>
+          <div className="mt-3 flex w-full flex-wrap gap-4 border-t border-slate-800 pt-3 text-xs">
+            <label className="flex items-center gap-2 text-slate-400">
+              <span>Supported versions:</span>
+              <input
+                aria-label="Confirmed supported versions"
+                value={supportedVersionsInput}
+                onChange={e => setSupportedVersionsInput(e.target.value)}
+                placeholder="3.12, 3.13"
+                className="w-44 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-slate-400">
+              <span>Version aliases (optional):</span>
+              <input
+                aria-label="Version aliases"
+                value={aliasesInput}
+                onChange={e => setAliasesInput(e.target.value)}
+                placeholder="py312=3.12, py313=3.13"
+                className="w-52 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+              />
+            </label>
+          </div>
+        </section>
+
+        {/* Interactive Add Case Builder */}
+        <section className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Add Case to Suite
+          </h2>
+          <div className="mt-2 grid gap-2 sm:grid-cols-6">
+            <input
+              aria-label="New case ID"
+              value={newCaseId}
+              onChange={e => setNewCaseId(e.target.value)}
+              placeholder="case-id"
+              className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+            />
+            <input
+              aria-label="New case question"
+              value={newCaseQuestion}
+              onChange={e => setNewCaseQuestion(e.target.value)}
+              placeholder="Question..."
+              className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white sm:col-span-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+            />
+            <input
+              aria-label="Target version"
+              value={newCaseTarget}
+              onChange={e => setNewCaseTarget(e.target.value)}
+              placeholder="Target ver"
+              className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+            />
+            <input
+              aria-label="Required text"
+              value={newCaseRequired}
+              onChange={e => setNewCaseRequired(e.target.value)}
+              placeholder="Required text"
+              className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+            />
+            <div className="flex gap-1.5">
+              <input
+                aria-label="Forbidden versions"
+                value={newCaseForbidden}
+                onChange={e => setNewCaseForbidden(e.target.value)}
+                placeholder="Forbidden (csv)"
+                className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+              />
+              <button
+                type="button"
+                onClick={handleAddCase}
+                className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Add
+              </button>
+            </div>
           </div>
         </section>
 
@@ -635,7 +824,13 @@ export default function RecallGateWorkspace() {
             </div>
 
             {comparison && (
-              <div className="grid gap-2 text-xs sm:grid-cols-5">
+              <>
+                {comparison.configChanges.length > 0 && (
+                  <div className="rounded-md border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs text-slate-300">
+                    <strong>Configuration changes:</strong> {comparison.configChanges.join(' · ')}
+                  </div>
+                )}
+                <div className="grid gap-2 text-xs sm:grid-cols-5">
                 <div className="rounded-md border border-slate-800 bg-slate-950 p-2.5">
                   <div className="text-slate-400">Regressions</div>
                   <div className="mt-1 font-semibold text-rose-300">
@@ -669,6 +864,7 @@ export default function RecallGateWorkspace() {
                   </div>
                 </div>
               </div>
+              </>
             )}
 
             {/* Case selector & side-by-side source inspection */}

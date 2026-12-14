@@ -7,6 +7,7 @@ import {
   evaluateSuite,
   parseSuite,
   reevaluateReport,
+  validateReportBundle,
   validateTopK,
 } from '@/lib/recallgate';
 import { PYTHON_BENCHMARK_PRESET, RETRY_POLICY_SAMPLE } from '@/lib/recallgate-samples';
@@ -90,5 +91,42 @@ describe('RecallGate engine', () => {
     const { report: recomputed, warnings } = reevaluateReport(tampered, cases);
     expect(recomputed.verdict).toBe('HOLD');
     expect(warnings.some(w => w.includes('differs'))).toBe(true);
+  });
+
+  it('validates report bundles, version aliases, supported versions, and configChanges', () => {
+    const passages = [
+      ...chunkDocument('py312', PYTHON_BENCHMARK_PRESET.baselineText),
+      ...chunkDocument('py313', PYTHON_BENCHMARK_PRESET.candidateText),
+    ];
+    const cases = parseSuite(PYTHON_BENCHMARK_PRESET.cases);
+
+    const routed = evaluateSuite(cases, passages, {
+      strategy: 'route_version',
+      topK: 3,
+      supportedVersions: ['3.12', '3.13'],
+      versionAliases: { py312: '3.12', py313: '3.13' },
+    });
+    expect(routed.verdict).toBe('PASS');
+    expect(validateReportBundle(routed).suiteHash).toBe(routed.suiteHash);
+
+    expect(() =>
+      validateReportBundle({ ...routed, schemaVersion: '0.0.1' }),
+    ).toThrow(ValidationError);
+
+    expect(() =>
+      evaluateSuite(cases, passages, {
+        strategy: 'route_version',
+        supportedVersions: ['3.13'],
+        versionAliases: { py312: '3.12', py313: '3.13' },
+      }),
+    ).toThrow(ValidationError);
+
+    const mixed = evaluateSuite(cases, passages, {
+      strategy: 'mixed',
+      topK: 3,
+      versionAliases: { py312: '3.12', py313: '3.13' },
+    });
+    const diff = compareReports(mixed, routed);
+    expect(diff.configChanges).toContain('strategy: mixed -> route_version');
   });
 });
