@@ -167,8 +167,9 @@ async function handle(request, method) {
         if (row) target=present(row,user,permission);
       }
       const history = input.before ? { _id:{ $lt:input.before } } : {};
-      const limit = input.before ? 50 : 100;
-      const rows = await TeamMessage.find({ ...visible, parentId, ...history }).select('+mentionRecipients').sort({ _id:-1 }).limit(limit).lean();
+      const limit = 50;
+      const matches = await TeamMessage.find({ ...visible, parentId, ...history }).select('+mentionRecipients').sort({ _id:-1 }).limit(limit + 1).lean();
+      const rows = matches.slice(0, limit);
       for (const row of rows) present(row,user,permission);
       if (!parentId && rows.length) {
         const counts = await TeamMessage.aggregate([
@@ -182,7 +183,7 @@ async function handle(request, method) {
           row.mentionedInThread = Boolean(thread?.tagged);
         }
       }
-      return NextResponse.json({ success: true, target, stream:true, account:session.githubLogin || user, more:rows.length === limit, writable: permission.writable, canMention, parent: parent && present(parent,user,permission), data: rows.reverse() });
+      return NextResponse.json({ success: true, target, stream:true, account:session.githubLogin || user, more:matches.length > limit, writable: permission.writable, canMention, parent: parent && present(parent,user,permission), data: rows.reverse() });
     }
     if (!permission.writable) return fail('Viewers have read-only access.', 403);
     if (method === 'PATCH' && input.reviewState !== undefined) {
