@@ -808,3 +808,34 @@ test('Home shows GitHub connection advice instead of an empty review queue',asyn
   await expect(page.getByRole('link',{name:'Check account'})).toHaveAttribute('href','/account');
   await expect(page.getByText(/caught up|No pending GitHub reviews/i)).toHaveCount(0);
 });
+
+test('Account saves quiet hours and notification privacy without requesting browser permission', async ({page,context,baseURL}) => {
+  await context.addCookies([{ name:'ops_session', value:await createTestSessionCookie(), url:baseURL }]);
+  await page.addInitScript(() => {
+    window.notificationRequests = 0;
+    Notification.requestPermission = () => {
+      window.notificationRequests++;
+      return Promise.resolve('denied');
+    };
+  });
+  await page.setViewportSize({ width:360, height:800 });
+  await mockAuthenticatedWorkspace(page);
+  const defaults = { quietEnabled:false, quietStart:'22:00', quietEnd:'07:00', hideSender:true, timeZone:'UTC' };
+  await page.route('**/api/auth/me', route => route.fulfill({
+    json:{success:true,data:{user:{displayName:'Tester',githubLogin:'tester'}}},
+  }));
+  let values = defaults;
+  await page.route('**/api/rexillar/notification-preferences', route => {
+    if (route.request().method() === 'PATCH') values = route.request().postDataJSON();
+    return route.fulfill({ json:{ success:true, data:values, stored:true, quietNow:false } });
+  });
+  await page.goto('/account');
+  await page.getByRole('checkbox', {name:'Quiet hours',exact:true}).check();
+  await page.getByLabel('Start', {exact:true}).fill('21:30');
+  await page.getByLabel('Time zone', {exact:true}).fill('Asia/Kolkata');
+  await expect(page.getByRole('checkbox', {name:/Hide sender/})).toBeChecked();
+  await page.getByRole('button',{name:'Save notification settings'}).click();
+  await expect(page.getByText('Saved notification settings.')).toBeVisible();
+  expect(values).toEqual({ ...defaults, quietEnabled:true, quietStart:'21:30', timeZone:'Asia/Kolkata' });
+  expect(await page.evaluate(() => window.notificationRequests)).toBe(0);
+});

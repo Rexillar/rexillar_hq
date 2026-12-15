@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { GitBranch, LogOut, LockKeyhole, MessageSquare } from 'lucide-react';
 import AccessSummary from '@/components/AccessSummary';
+import NotificationSettings from '@/components/NotificationSettings';
 import AppShell from '@/components/AppShell';
 import { Button } from '@/components/ui/button';
 import Identity from '@/components/Identity';
@@ -67,6 +68,7 @@ export default function AccountPage() {
           </span>
         </div>
         <AccessSummary/>
+        <NotificationSettings/>
         <h2>Who can see your work?</h2>
         <div className="rx-row"><LockKeyhole size={20}/><span><strong>Personal</strong><p>Only you can see your tasks and notes.</p></span></div>
         <div className="rx-row"><MessageSquare size={20}/><span><strong>Review chat</strong><p>Everyone signed in can read the reviews room. Share public work here.</p></span></div>
