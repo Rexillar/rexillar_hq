@@ -808,3 +808,35 @@ test('Home shows GitHub connection advice instead of an empty review queue',asyn
   await expect(page.getByRole('link',{name:'Check account'})).toHaveAttribute('href','/account');
   await expect(page.getByText(/caught up|No pending GitHub reviews/i)).toHaveCount(0);
 });
+
+test('Home opens and clears an unread room from a 360 px keyboard link', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name:'ops_session', value:await createTestSessionCookie(), url:baseURL }]);
+  await mockAuthenticatedWorkspace(page);
+  await page.setViewportSize({ width:360, height:800 });
+  const id = '507f1f77bcf86cd799439012';
+  let unread = true;
+  await page.route('**/api/rexillar/room-reads', route => {
+    if (route.request().method() === 'PATCH') {
+      expect(route.request().postDataJSON()).toEqual({ room:'welcome', lastRead:id });
+      unread = false;
+    }
+    return route.fulfill({ json:{ success:true, data:unread ? [{ room:'welcome', href:'/hq/room/welcome' }] : [] } });
+  });
+  await page.route('**/api/rexillar/inbox**', route => route.fulfill({ json:{success:true,data:[]} }));
+  await page.route('**/api/rexillar/messages**', route => {
+    const url = new URL(route.request().url());
+    const data = url.searchParams.get('channel') === 'welcome'
+      ? [{ _id:id, body:'Welcome to HQ', authorName:'Alex', createdAt:new Date().toISOString() }] : [];
+    return route.fulfill({ json:{success:true,data,writable:true} });
+  });
+  await page.goto('/hq/home');
+  const welcome = page.getByRole('main').getByRole('link', {name:'Welcome',exact:true});
+  await expect(welcome).toBeVisible();
+  await welcome.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Welcome to HQ', {exact:true})).toBeVisible();
+  await expect.poll(() => unread).toBe(false);
+  await page.goto('/hq/home');
+  await expect(page.getByText('No unread rooms.', {exact:false})).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});

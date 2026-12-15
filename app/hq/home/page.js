@@ -9,6 +9,7 @@ import { ArrowUpRight, ChevronRight, GitPullRequest, MessageCircle, Plus, X } fr
 import AppShell, { HomeCache } from '@/components/AppShell';
 import Inbox from '@/components/Inbox';
 import Identity from '@/components/Identity';
+import { workspaceRoomLabels } from '@/lib/workspace-rooms';
 
 const chat = '/hq/room/reviews';
 
@@ -37,7 +38,7 @@ function useResource(path) {
       if (!response.ok || !json.success) throw new Error();
       if (controller.signal.aborted) return;
       // Scope cached data to this layout. Always fetch fresh chat to avoid replaying deleted content.
-      if (!path.includes('/messages')) cache?.set(path, {value:json, expires:Date.now()+15000});
+      if (!path.includes('/messages') && !path.endsWith('/room-reads')) cache?.set(path, {value:json, expires:Date.now()+15000});
       setResult(json);
     }).catch(() => { if (!controller.signal.aborted) setResult({ failed: true }); });
     return () => {
@@ -70,6 +71,7 @@ function Today() {
   const profile = useResource('/api/auth/me');
   const work = useResource('/api/rexillar/my-work');
   const feed = useResource('/api/rexillar/messages?channel=reviews&recent=1');
+  const rooms = useResource('/api/rexillar/room-reads');
   const account = profile.data?.user?.githubLogin || profile.data?.user?._id;
   const guideKey = 'rexillar:home-guide:v2:' + account;
   const [guide, setGuide] = useState(false);
@@ -132,6 +134,13 @@ function Today() {
             <span><strong>{row.title}</strong><small>{row.repository} #{row.number}</small></span><ArrowUpRight size={17}/>
           </a>) : <p className="rx-muted">No assigned issues in the last sync. <Link className="rx-link" href="/rexillar?view=mywork">Open My Work</Link></p>}
       </section>}
+      <section>
+        <div className="rx-between"><h2>Unread rooms</h2></div>
+        <State source={rooms}>{rooms.data?.length ? rooms.data.map(row =>
+          <Link key={row.room} className="rx-row" href={row.href}>
+            <MessageCircle size={18}/><span><strong>{workspaceRoomLabels[row.room]}</strong></span><ChevronRight size={17}/>
+          </Link>) : <p className="rx-muted">No unread rooms. <Link className="rx-link" href={work.data ? '/team' : chat}>Open chat</Link></p>}</State>
+      </section>
       <section><div className="rx-between"><h2>Recent discussions</h2><Link className="rx-link" href={chat}>View all</Link></div>
         <State source={feed}>{recent.length ? recent.map(row =>
           <Link key={row._id} className="rx-row" href={chat + '?thread=' + row._id}>

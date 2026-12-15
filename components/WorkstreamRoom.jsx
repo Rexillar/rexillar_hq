@@ -216,6 +216,7 @@ function Feed({ room, parent, open, close, revision, refresh, drafts, setStream 
   const parentId = parent?._id;
   const anchor = useRef(null);
   const latest = useRef(null);
+  const acknowledgedRoom = useRef('');
   const focused = useRef(false);
   const reload = useRef(null);
   useEffect(() => { reload.current?.(); }, [revision]);
@@ -285,6 +286,26 @@ function Feed({ room, parent, open, close, revision, refresh, drafts, setStream 
       anchor.current=null;
     } else if (follow.current) list.current.scrollTop=list.current.scrollHeight;
   }, [data,parentId]);
+
+  useEffect(() => {
+    const lastRead = !parentId && data?.data?.findLast(row => !row.deletedAt)?._id;
+    if (!lastRead) return;
+    function acknowledge() {
+      if (document.hidden || !follow.current || !list.current?.getClientRects().length || acknowledgedRoom.current === lastRead) return;
+      acknowledgedRoom.current = lastRead;
+      fetch('/api/rexillar/room-reads', {
+        method:'PATCH', keepalive:true, headers:{ 'Content-Type':'application/json' },
+        body:JSON.stringify({ room, lastRead }),
+      }).then(response => {
+        if (!response.ok) throw new Error();
+      }).catch(() => {
+        if (acknowledgedRoom.current === lastRead) acknowledgedRoom.current = '';
+      });
+    }
+    acknowledge();
+    document.addEventListener('visibilitychange', acknowledge);
+    return () => document.removeEventListener('visibilitychange', acknowledge);
+  }, [data,parentId,room]);
 
   async function submit(event) {
     event.preventDefault();
